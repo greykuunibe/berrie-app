@@ -11,7 +11,7 @@ import {
 import { fetchCrossReferencesForChapter, fetchChapters, fetchVerses } from "@/lib/bible.service";
 import { useBibleStore } from "@/stores/bible.store";
 
-type ResourceTab = "commentary" | "lexicon" | "concordance" | "maps";
+type ResourceTab = "commentary" | "concordance" | "compare";
 
 interface ResourcesStore {
   // State
@@ -30,6 +30,8 @@ interface ResourcesStore {
   /** All commentary verse ranges currently visible in the panel */
   activeCommentaryVerseRanges: { from: number; to: number }[];
   setActiveCommentaryVerseRanges: (ranges: { from: number; to: number }[]) => void;
+  compareTranslationId: number | null;
+  setCompareTranslationId: (id: number | null) => void;
   isLoading: boolean;
   isLoadingResources: boolean;
   error: string | null;
@@ -82,6 +84,8 @@ export const useResourcesStore = create<ResourcesStore>()(
   activeTab: "commentary",
   activeCommentaryVerseRanges: [],
   setActiveCommentaryVerseRanges: (ranges) => set({ activeCommentaryVerseRanges: ranges }),
+  compareTranslationId: null,
+  setCompareTranslationId: (id) => set({ compareTranslationId: id }),
   isLoading: false,
   isLoadingResources: false,
   error: null,
@@ -289,6 +293,7 @@ export const useResourcesStore = create<ResourcesStore>()(
       partialize: (state) => ({
         localTranslationIds: state.localTranslationIds,
         localResourceIds: state.localResourceIds,
+        compareTranslationId: state.compareTranslationId,
       }),
     },
   ),

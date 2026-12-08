@@ -19,7 +19,7 @@ export function TopBar({ left, center, right }: TopBarProps) {
           </div>
         </div>
       )}
-      <div className="flex items-center gap-2 shrink-0 ml-auto">
+      <div className="flex items-center shrink-0 ml-auto">
         {right}
       </div>
     </div>

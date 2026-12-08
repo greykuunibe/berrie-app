@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@components/primitives";
 import { Profile, Download, Mail, Bible, SignOut } from "@Icons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -7,6 +8,7 @@ import { MenuItem } from "@components/primitives/MenuItem";
 
 function ProfileMenu({ onClose }: { onClose: () => void }) {
   const { user } = useCurrentUser();
+  const navigate = useNavigate();
 
   const handleSignOut = async () => {
     const { supabase } = await import("@/lib/supabase");
@@ -14,12 +16,12 @@ function ProfileMenu({ onClose }: { onClose: () => void }) {
     await supabase.auth.signOut();
     toast.info("Signed out");
     onClose();
-    window.location.hash = "/auth";
+    navigate("/auth");
   };
 
   const handleSignIn = () => {
     onClose();
-    window.location.hash = "/auth";
+    navigate("/auth");
   };
 
   return (

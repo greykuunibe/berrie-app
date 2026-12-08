@@ -30,75 +30,102 @@ export function Auth() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [resent, setResent] = useState(false);
 
-  // Prevents double-execution when both form onSubmit and button onAction fire
   const inFlightRef = useRef(false);
 
   const goBack = () => {
     setError(null);
     if (step === "email") setStep("welcome");
     if (step === "otp") { setOtp(["", "", "", "", "", ""]); setStep("email"); }
-    if (step === "name") setStep("otp");
+    // Name step: restart the whole flow — the OTP is consumed and can't be reused
+    if (step === "name") { setEmail(""); setOtp(["", "", "", "", "", ""]); setStep("welcome"); }
   };
 
   async function sendOtp() {
     if (inFlightRef.current) return;
-    if (!email.trim()) throw new Error("Enter your email first");
+    if (!email.trim()) return;
     inFlightRef.current = true;
+    setIsLoading(true);
     setError(null);
     try {
       const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
-      if (error) { setError(friendlyAuthError(error.message)); throw error; }
+      if (error) { setError(friendlyAuthError(error.message)); return; }
       setTimeout(() => setStep("otp"), 500);
     } finally {
       inFlightRef.current = false;
+      setIsLoading(false);
+    }
+  }
+
+  async function resendOtp() {
+    await sendOtp();
+    if (!error) {
+      setResent(true);
+      setTimeout(() => setResent(false), 3000);
     }
   }
 
   async function verifyOtp(token: string) {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setIsLoading(true);
     setError(null);
-    const { error, data } = await supabase.auth.verifyOtp({ email, token, type: "email" });
-    if (error) { setError(friendlyAuthError(error.message)); setOtp(["", "", "", "", "", ""]); return; }
+    try {
+      const { error, data } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+      if (error) { setError(friendlyAuthError(error.message)); setOtp(["", "", "", "", "", ""]); return; }
 
-    // Check if user already has a profile (returning user)
-    if (data.user) {
-      const { data: profile } = await supabase
-        .from("user_profiles")
-        .select("id, full_name")
-        .eq("id", data.user.id)
-        .maybeSingle();
+      if (data.user) {
+        const { data: profile } = await supabase
+          .from("user_profiles")
+          .select("id, full_name")
+          .eq("id", data.user.id)
+          .maybeSingle();
 
-      if (profile?.full_name) {
-        // Returning user — skip name step
-        setTimeout(() => navigate("/app"), 400);
-        return;
+        if (profile?.full_name) {
+          setTimeout(() => navigate("/app"), 400);
+          return;
+        }
       }
-    }
 
-    // New user — collect name
-    setTimeout(() => setStep("name"), 400);
+      setTimeout(() => setStep("name"), 400);
+    } finally {
+      inFlightRef.current = false;
+      setIsLoading(false);
+    }
   }
 
   async function saveName() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    setIsLoading(true);
     setError(null);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        await supabase
-          .from("user_profiles")
-          .upsert({ id: user.id, full_name: `${firstName} ${lastName}`.trim() });
+      if (!user) {
+        setError("Session expired. Please sign in again.");
+        setEmail("");
+        setOtp(["", "", "", "", "", ""]);
+        setStep("welcome");
+        return;
       }
+      await supabase
+        .from("user_profiles")
+        .upsert({ id: user.id, full_name: `${firstName} ${lastName}`.trim() });
       setTimeout(() => navigate("/app"), 500);
     } finally {
       inFlightRef.current = false;
+      setIsLoading(false);
     }
   }
 
   const footerLink = (
     <p className="text-sm text-text-primary text-center">
-      See how we <span className="underline cursor-pointer">handle</span> your data.
+      See how we{" "}
+      {/* TODO: replace with final privacy policy URL */}
+      <span className="underline cursor-pointer" onClick={() => {}}>handle</span>{" "}
+      your data.
     </p>
   );
 
@@ -168,10 +195,10 @@ export function Auth() {
 
                 <div className="flex flex-col items-center gap-2">
                   <h1 className="text-2xl font-medium leading-none text-text-primary text-center">
-                    Create an account
+                    Continue with email
                   </h1>
                   <p className="text-sm text-text-primary text-center">
-                    Please confirm your email
+                    Enter your email address
                   </p>
                 </div>
 
@@ -190,7 +217,7 @@ export function Auth() {
                     variant="brand"
                     size="md"
                     isFullWidth
-                    onAction={sendOtp}
+                    isDisabled={isLoading}
                   >
                     Continue
                   </Button>
@@ -226,9 +253,20 @@ export function Auth() {
 
                   {error && <p className="text-xs text-red-500 text-center">{error}</p>}
 
-                  <div className="flex flex-col items-center gap-1">
+                  <div className="flex flex-col items-center gap-2">
                     <p className="text-sm text-text-primary">Didn't receive the email?</p>
-                    <p className="text-xs text-text-muted">Check your spam folder</p>
+                    {resent ? (
+                      <p className="text-xs text-green-600">Code sent!</p>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        isDisabled={isLoading}
+                        onClick={resendOtp}
+                      >
+                        Resend code
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -240,6 +278,8 @@ export function Auth() {
                 className="flex flex-col w-full gap-16"
                 onSubmit={(e) => { e.preventDefault(); saveName(); }}
               >
+                <div className="absolute top-6 left-6">{backButton}</div>
+
                 <div className="flex flex-col items-center gap-2">
                   <h1 className="text-[32px] font-medium leading-none text-text-primary text-center">
                     What is your name?
@@ -265,7 +305,7 @@ export function Auth() {
                     variant="brand"
                     size="md"
                     isFullWidth
-                    onAction={saveName}
+                    isDisabled={isLoading}
                   >
                     Continue
                   </Button>

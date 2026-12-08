@@ -23,6 +23,7 @@ export interface ChapterBlockProps {
   searchQuery?: string;
   searchMatch?: { verse: number; start: number; end: number };
   commentaryVerseRanges?: { from: number; to: number }[];
+  dimText?: boolean;
 }
 
 type SelectionRange = { verseNumber: number; start: number; end: number };
@@ -55,7 +56,7 @@ function sliceHighlightsForVerse(
     .filter(h => h.start < h.end);
 }
 
-export function ChapterBlock({ bookId, chapterNumber, verses, isActive, isLoading, isEmpty, searchQuery, searchMatch, commentaryVerseRanges }: ChapterBlockProps) {
+export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty, searchQuery, searchMatch, commentaryVerseRanges, dimText }: ChapterBlockProps) {
   const { highlights, notes, addHighlight, removeHighlight, addNote } = useAnnotationStore();
   const { user } = useCurrentUser();
 
@@ -152,8 +153,8 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isActive, isLoadin
     : null;
 
   return (
-    <div className={`flex flex-col items-start p-4 w-full${isLoading ? " h-full min-h-225" : ""}`}>
-      <span className="text-[24px] w-full py-4 border-b border-border-gray-1 uppercase font-semibold mb-6">
+    <div className={`flex flex-col items-start w-full ${isLoading ? " h-full min-h-225" : ""}`}>
+      <span className="text-2xl w-full border-b border-border-gray-1 uppercase font-semibold py-4 mb-8 leading-tight">
         Chapter {toWords(chapterNumber)}
       </span>
 
@@ -184,15 +185,19 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isActive, isLoadin
                   data-chapter={chapterNumber}
                   data-verse={v.number}
                   style={{
-                    opacity: commentaryVerseRanges?.length
-                      ? commentaryVerseRanges.some(r => v.number >= r.from && v.number <= r.to) ? 1 : 0.25
-                      : 1,
-                    transition: "opacity 0.3s ease",
+                    backgroundColor: commentaryVerseRanges?.length
+                      ? commentaryVerseRanges.some(r => v.number >= r.from && v.number <= r.to)
+                        ? "#fef999"
+                        : undefined
+                      : undefined,
+                    borderRadius: "6px",
+                    transition: "background-color 0.3s ease",
                   }}
                 >
                   <VerseBlock
                     number={v.number}
                     text={v.text}
+                    dimText={dimText}
                     highlights={sliceHighlightsForVerse(chapterHighlights, v.number, v.text.length)}
                     hasNote={(notes[vKey]?.length ?? 0) > 0}
                     searchQuery={searchQuery}

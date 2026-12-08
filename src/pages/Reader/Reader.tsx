@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { AnimatePresence, motion } from "motion/react";
 import { useBible } from "@/hooks/useBible";
 import { fetchVerses } from "@/lib/bible.service";
-import { ChapterBlock, ReaderLeftPanel, ResourcesPanelContent, ResourcesPanelActions } from "@components/bible";
+import { ChapterBlock, ReaderLeftPanel, ResourcesPanelContent, ResourcesPanelActions, ChapterPanelActions } from "@components/bible";
 import { ConnectionError } from "@components/primitives";
 import { useResourcesStore } from "@/stores/resources.store";
+import { registerMainScroll, onMainScroll } from "@/lib/compare-scroll-sync";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useReaderUIStore } from "@/stores/readerUI.store";
@@ -12,6 +14,8 @@ import { useSidePanelStore } from "@/stores/sidePanel.store";
 import type { Chapter, Verse } from "@/types";
 
 type ChapterVerses = { chapter: Chapter; verses: Verse[] };
+
+const EMPTY_VERSE_RANGES: { from: number; to: number }[] = [];
 
 function posKey(bookId: string) {
   return `berrie-pos-${bookId}`;
@@ -50,8 +54,27 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const [activeChapter, setActiveChapter] = useState<number>(Number(chParam));
   // Ref to the inner scroll container (not main — Reader owns its own scroll)
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const panelOpen = useSidePanelStore((s) => s.content !== null);
-  const commentaryVerseRanges = useResourcesStore((s) => panelOpen ? s.activeCommentaryVerseRanges : []);
+  const panelOpen    = useSidePanelStore((s) => s.content !== null);
+  const closePanel   = useSidePanelStore((s) => s.close);
+  const _commentaryVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
+  const commentaryVerseRanges = panelOpen ? _commentaryVerseRanges : EMPTY_VERSE_RANGES;
+  const activeTab = useResourcesStore((s) => s.activeTab);
+  const dimCenter = panelOpen && activeTab === "compare";
+  // Register main scroll container + bidirectional compare sync
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    registerMainScroll(container);
+    return () => registerMainScroll(null);
+  }, []);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !panelOpen || activeTab !== "compare") return;
+    const handler = () => onMainScroll();
+    container.addEventListener("scroll", handler, { passive: true });
+    return () => container.removeEventListener("scroll", handler);
+  }, [panelOpen, activeTab]);
 
   // Sync chapter content scroll when commentary verse ranges change — scroll to topmost visible entry
   useEffect(() => {
@@ -62,8 +85,17 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     ) as HTMLElement | null;
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [JSON.stringify(commentaryVerseRanges)]);
-  const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
-  const containerPx = panelOpen ? "3rem" : "6rem";
+  const leftPanelOpen  = useReaderUIStore((s) => s.leftPanelOpen);
+  const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
+  const isCompact      = !useMediaQuery("(min-width: 1024px)");
+  const containerPx    = panelOpen ? "3rem" : "6rem";
+
+  // Auto-close both panels when viewport shrinks below desktop breakpoint
+  useEffect(() => {
+    if (!isCompact) return;
+    if (leftPanelOpen) toggleLeftPanel();
+    closePanel();
+  }, [isCompact]);
 
   const book = books.find((b) => b.id === Number(bookId));
 
@@ -191,7 +223,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     return () => {
       cancelled = true; // discard if chapters or translation changed before this resolved
     };
-  }, [chapters.length, activeTranslation?.id]);
+  }, [bookId, chapters.length, activeTranslation?.id]);
 
   // Persist active chapter and sync to tab params as user scrolls
   useEffect(() => {
@@ -322,9 +354,9 @@ export function Reader({ tabId, bookId }: ReaderProps) {
 
   return (
     <div className="flex h-full pb-2 overflow-hidden">
-      {/* Left panel */}
+      {/* Left panel — desktop inline */}
       <AnimatePresence initial={false}>
-        {leftPanelOpen && (
+        {!isCompact && leftPanelOpen && (
           <motion.div
             key="left-panel"
             initial={{ width: 0 }}
@@ -333,31 +365,35 @@ export function Reader({ tabId, bookId }: ReaderProps) {
             transition={{ type: "spring", duration: 0.35, bounce: 0 }}
             className="shrink-0 overflow-hidden"
           >
-        <ReaderLeftPanel
-        bookId={book.id}
-        bookName={book.name}
-        bookOrder={book.book_order}
-        chapterNumbers={stableChapters.map(c => c.number)}
-        verseTextMap={Object.fromEntries(
-          allChapterVerses.flatMap(({ chapter, verses }) =>
-            verses.map(v => [`${chapter.number}:${v.number}`, v.text])
-          )
-        )}
-        currentChapter={activeChapter}
-        onScrollToVerse={scrollToVerse}
-        onSearchClear={() => setSearchMatch(null)}
-      />
+            <ReaderLeftPanel
+              bookId={book.id}
+              bookName={book.name}
+              bookOrder={book.book_order}
+              chapterNumbers={stableChapters.map(c => c.number)}
+              verseTextMap={Object.fromEntries(
+                allChapterVerses.flatMap(({ chapter, verses }) =>
+                  verses.map(v => [`${chapter.number}:${v.number}`, v.text])
+                )
+              )}
+              currentChapter={activeChapter}
+              onScrollToVerse={scrollToVerse}
+              onSearchClear={() => setSearchMatch(null)}
+            />
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Center: scrollable chapter content */}
-      <div className="flex-1 h-full mx-2 overflow-hidden bg-white border border-border-gray-1 shadow-md rounded-3xl">
+      <div className="relative flex-3 min-w-0 h-full mx-2 overflow-hidden bg-white border border-border-gray-1 shadow-md rounded-3xl">
+        {/* floating header */}
+        <div className="absolute top-0 inset-x-0 z-10 flex items-center justify-end p-2">
+          <ChapterPanelActions />
+        </div>
         <div ref={scrollContainerRef} className="h-full overflow-y-auto scrollbar-none" style={{ paddingLeft: containerPx, paddingRight: containerPx }}>
           {loadError ? (
             <ConnectionError onRetry={() => { setLoadError(false); setIsLoadingAll(true); }} />
           ) : null}
-          <div className="flex flex-col gap-8 max-w-200 mx-auto w-full pb-16">
+          <div className="flex flex-col px-2 pt-12 gap-8 max-w-200 mx-auto w-full pb-16">
             {stableChapters.map((chapter) => {
               const found = allChapterVerses.find((acv) => acv.chapter.id === chapter.id);
               const cv = found?.verses ?? [];
@@ -379,6 +415,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
                     searchQuery={searchMatch?.query}
                     searchMatch={searchMatch?.chapter === chapter.number ? { verse: searchMatch.verse, start: searchMatch.start, end: searchMatch.end } : undefined}
                     commentaryVerseRanges={commentaryVerseRanges}
+                    dimText={dimCenter}
                   />
                 </div>
               );
@@ -387,23 +424,112 @@ export function Reader({ tabId, bookId }: ReaderProps) {
         </div>
       </div>
 
-      {/* Resources right panel — inline, matches GlobalSidePanel motion */}
+      {/* Resources right panel — desktop inline */}
       <AnimatePresence initial={false}>
-        {panelOpen && (
+        {!isCompact && panelOpen && (
           <motion.div
             key="right-panel"
             initial={{ maxWidth: 0 }}
-            animate={{ maxWidth: "35rem" }}
+            animate={{ maxWidth: "100vw" }}
             exit={{ maxWidth: 0 }}
             transition={{ type: "spring", duration: 0.35, bounce: 0 }}
-            className="relative flex-1 min-w-0 h-full overflow-hidden mr-2 shadow-md rounded-3xl border border-border-gray-1 bg-surface-1"
+            className="relative flex-3 min-w-0 h-full overflow-hidden mr-2 shadow-md rounded-3xl border border-border-gray-1 bg-surface-1"
           >
-            {/* Floating header */}
-            <div className="absolute top-0 inset-x-0 z-10 flex items-center px-3 py-2">
+            <div className="absolute top-0 inset-x-0 z-10 flex items-center p-2">
               <ResourcesPanelActions />
             </div>
-            {/* Content fills full height */}
-            <div className="h-full overflow-hidden">
+            <div className="h-full overflow-hidden" style={{ paddingLeft: containerPx, paddingRight: containerPx }}>
+              <ResourcesPanelContent />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Left drawer backdrop */}
+      <AnimatePresence>
+        {isCompact && leftPanelOpen && (
+          <motion.div
+            key="left-backdrop"
+            className="fixed inset-0 z-40 bg-black/40"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={toggleLeftPanel}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Left panel drawer */}
+      <AnimatePresence>
+        {isCompact && leftPanelOpen && (
+          <motion.div
+            key="left-drawer"
+            className="fixed bottom-0 inset-x-0 z-50 flex flex-col bg-surface-1 rounded-t-3xl border-t border-border-gray-1 shadow-2xl overflow-hidden"
+            style={{ height: "80svh" }}
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ type: "spring", duration: 0.4, bounce: 0 }}
+          >
+            <div className="flex justify-center pt-3 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-border-gray-1" />
+            </div>
+            <div className="flex-1 overflow-hidden">
+              <ReaderLeftPanel
+                bookId={book.id}
+                bookName={book.name}
+                bookOrder={book.book_order}
+                chapterNumbers={stableChapters.map(c => c.number)}
+                verseTextMap={Object.fromEntries(
+                  allChapterVerses.flatMap(({ chapter, verses }) =>
+                    verses.map(v => [`${chapter.number}:${v.number}`, v.text])
+                  )
+                )}
+                currentChapter={activeChapter}
+                onScrollToVerse={(ch, v, m) => { scrollToVerse(ch, v, m); toggleLeftPanel(); }}
+                onSearchClear={() => setSearchMatch(null)}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Right drawer backdrop */}
+      <AnimatePresence>
+        {isCompact && panelOpen && (
+          <motion.div
+            key="right-backdrop"
+            className="fixed inset-0 z-40 bg-black/40"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={closePanel}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Resources right drawer */}
+      <AnimatePresence>
+        {isCompact && panelOpen && (
+          <motion.div
+            key="right-drawer"
+            className="fixed bottom-0 inset-x-0 z-50 flex flex-col bg-surface-1 rounded-t-3xl border-t border-border-gray-1 shadow-2xl overflow-hidden"
+            style={{ height: "80svh" }}
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ type: "spring", duration: 0.4, bounce: 0 }}
+          >
+            <div className="flex items-center px-4 pt-3 pb-1 shrink-0">
+              <div className="flex-1" />
+              <div className="w-10 h-1 rounded-full bg-border-gray-1" />
+              <div className="flex-1 flex justify-end">
+                <ResourcesPanelActions />
+              </div>
+            </div>
+            <div className="flex-1 overflow-hidden">
               <ResourcesPanelContent />
             </div>
           </motion.div>

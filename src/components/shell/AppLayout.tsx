@@ -4,14 +4,13 @@ import { WindowTitleBar } from "./WindowTitleBar";
 import { NavBreadcrumb } from "./NavBreadcrumb";
 import { TopBar } from "./TopBar";
 import { ProfilePill } from "./ProfilePill";
-import { TranslationMenu } from "@components/bible";
 import { useSidePanelStore } from "@/stores/sidePanel.store";
 import { useReaderUIStore } from "@/stores/readerUI.store";
-import { Button, FooterBlur, Input, Toaster } from "@components/primitives";
-import { Search } from "@Icons";
+import { Button, FooterBlur, Toaster } from "@components/primitives";
+import { SearchBar } from "./SearchBar";
 import { PanelLeft, PanelRight } from "lucide-react";
 import { useTabsStore } from "@/stores/tabs.store";
-import { Home } from "@/pages/Home";
+// import { Home } from "@/pages/Home";
 import { BibleLibrary } from "@/pages/BibleLibrary";
 import { Notes } from "@/pages/Notes";
 import { Reader } from "@/pages/Reader";
@@ -22,7 +21,7 @@ import type { Tab } from "@/types/tabs";
 function TabContentRenderer({ tab }: { tab: Tab }) {
   switch (tab.type) {
     case "home":
-      return <Home />;
+      return <BibleLibrary />;
     case "bible-library":
       return <BibleLibrary />;
     case "reader":
@@ -57,20 +56,13 @@ export function AppLayout() {
       <div className={`flex gap-2 w-full px-2 bg-surface-0 ${isTauri() ? "h-[calc(100vh-35px)] pb-2 pt-0 " : "h-screen py-2 "}`}>
         <div className="flex flex-col flex-1 min-w-0 bg-surface-1 border border-border-gray-1 rounded-2xl overflow-hidden">
           <TopBar
-            left={
-              <div className="flex items-center gap-1">
-                {isReader && (
-                  <Button variant="ghost" size="sm" iconButton iconSize={18} icon={PanelLeft} iconColor={leftPanelOpen ? "primary" : "muted"} onClick={toggleLeftPanel} />
-                )}
-                <NavBreadcrumb />
-              </div>
-            }
-            center={<Input icon={Search} placeholder="Search…" className="min-w-96 " />}
+            left={<NavBreadcrumb />}
+            center={<SearchBar className="w-[clamp(160px,25vw,384px)]" />}
             right={
               <>
-                {isReader && <TranslationMenu />}
-                {isReader && <Button variant="ghost" size="sm" icon={PanelRight} iconButton iconColor={panelContent === "resources" ? "primary" : "muted"} onClick={() => togglePanel("resources")} />}
                 <ProfilePill />
+                {isReader && <Button variant="ghost" size="sm" iconButton iconSize={18} icon={PanelLeft} iconColor={leftPanelOpen ? "brand" : "primary"} onClick={toggleLeftPanel} />}
+                {isReader && <Button variant="ghost" size="sm" icon={PanelRight} iconButton iconColor={panelContent === "resources" ? "brand" : "primary"} onClick={() => togglePanel("resources")} />}
               </>
             }
           />

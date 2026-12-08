@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ReactNode, type CSSProperties } from "react";
+import { useRef, useState, useEffect, forwardRef, type ReactNode, type CSSProperties } from "react";
 import { toast } from "@/lib/toast";
 import { createPortal } from "react-dom";
 import { TextSelectionToolbar } from "@components/bible/TextSelectionToolbar";
@@ -39,7 +39,7 @@ interface SelectionContainerProps {
   style?: CSSProperties;
 }
 
-export function SelectionContainer({ children, className, style }: SelectionContainerProps) {
+export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerProps>(function SelectionContainer({ children, className, style }, forwardedRef) {
   const containerRef = useRef<HTMLDivElement>(null);
   const skipNextMouseUp = useRef(false);
   const pendingRange = useRef<Range | null>(null);
@@ -90,7 +90,11 @@ export function SelectionContainer({ children, className, style }: SelectionCont
 
   return (
     <div
-      ref={containerRef}
+      ref={(el) => {
+        (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        if (typeof forwardedRef === "function") forwardedRef(el);
+        else if (forwardedRef) forwardedRef.current = el;
+      }}
       className={className}
       style={style}
       onMouseUp={handleMouseUp}
@@ -121,4 +125,4 @@ export function SelectionContainer({ children, className, style }: SelectionCont
       )}
     </div>
   );
-}
+});

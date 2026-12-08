@@ -1,16 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { registerCompareScroll, onCompareScroll } from "@/lib/compare-scroll-sync";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
 import DOMPurify from "dompurify";
 import { ButtonTrigger, ResourceCard, EmptyState, Loading, ToggleGroup } from "@components/primitives";
 import { SelectionContainer } from "./SelectionContainer";
+import { ChapterBlock } from "./ChapterBlock";
 import { Icon } from "@components/primitives/Icons";
-import { Input } from "@components/primitives";
-import { Commentary, Lexicon, CrossRef, Search, Account, Info, Clock } from "@Icons";
+import { Commentary, CrossRef, Account, Info, Clock } from "@Icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useResourcesStore } from "@/stores/resources.store";
 import { useBibleStore } from "@/stores/bible.store";
 import { fetchChapters, fetchVerses } from "@/lib/bible.service";
-import type { CrossReference } from "@/types";
+import type { CrossReference, Translation, Chapter, Verse } from "@/types";
 import type { Resource } from "@/types";
 
 // Allowed tags and attributes for commentary HTML
@@ -361,12 +363,12 @@ function VerseRefPopover({
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
-type PanelTab = "commentary" | "concordance" | "lexicon";
+type PanelTab = "commentary" | "concordance" | "compare";
 
-const TABS: { value: PanelTab; label: string; icon: React.ComponentType<React.SVGProps<SVGSVGElement>> }[] = [
-  { value: "commentary",  label: "Commentary", icon: Commentary },
-  { value: "concordance", label: "Cross-refs",  icon: CrossRef  },
-  { value: "lexicon",     label: "Lexicons",   icon: Lexicon   },
+const TABS: { value: PanelTab; label: string }[] = [
+  { value: "commentary",  label: "Commentary" },
+  { value: "concordance", label: "Cross-refs"  },
+  { value: "compare",     label: "Compare"     },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -395,15 +397,19 @@ function ResourceSelectorMenu({
   selectedId?: number | null;
   onSelect: (id: number) => void;
   onClose: () => void;
-  pos: { top: number; left: number };
+  pos: { top: number; right: number };
 }) {
   const { isResourceLocal, downloadResource, removeResource } = useResourcesStore();
   return createPortal(
     <>
       <div className="fixed inset-0 z-1000" onClick={onClose} />
-      <div
+      <motion.div
         className="fixed z-1001 flex flex-col gap-1 p-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl w-80 max-h-80 overflow-y-auto scrollbar-none"
-        style={{ top: pos.top, left: pos.left }}
+        initial={{ opacity: 0, scale: 0.96, y: -4 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: -4, transition: { duration: 0.1, ease: [0.16, 1, 0.3, 1] } }}
+        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+        style={{ top: pos.top, right: pos.right }}
       >
         {items.map(r => (
           <ResourceCard
@@ -418,31 +424,9 @@ function ResourceSelectorMenu({
             onRemove={() => removeResource(r.id)}
           />
         ))}
-      </div>
+      </motion.div>
     </>,
     document.body,
-  );
-}
-
-// ── Resource grid ────────────────────────────────────────────────────────────
-
-function ResourceGrid({ items }: { items: Resource[] }) {
-  const { isResourceLocal, downloadResource, removeResource } = useResourcesStore();
-  return (
-    <div className="grid grid-cols-2 gap-4">
-      {items.map(r => (
-        <ResourceCard
-          key={r.id}
-          abbr={deriveAbbr(r.name)}
-          title={r.name}
-          subtitle={r.description ?? r.license ?? undefined}
-          variant="elevated"
-          isLocal={isResourceLocal(r.id)}
-          onDownload={() => downloadResource(r.id)}
-          onRemove={() => removeResource(r.id)}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -586,6 +570,8 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     );
   }
 
+  // -- Render commentary content with metadata header and verse-ref popovers --
+
   return (
     <div ref={contentWrapRef} className="flex flex-col gap-8" style={{ opacity: isLoadingCommentary ? 0.6 : 1, transition: "opacity 0.3s ease" }}>
       {popover && (
@@ -593,7 +579,7 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
       )}
       {activeResource && (
         <div className="flex flex-col pb-8 border-b-2 border-dashed border-border-gray-1">
-          <p className="text-2xl uppercase mb-8 font-semibold text-text-primary leading-tight">{stripSuffix(activeResource.name)}</p>
+          <p className="text-2xl py-4 mb-8 border-b border-border-gray-1 uppercase font-semibold text-text-primary leading-tight">{stripSuffix(activeResource.name)}</p>
           <div className="flex items-start divide-x divide-border-gray-1">
             {activeCommentary?.author && (
               <div className="flex flex-col gap-1 pr-4">
@@ -645,12 +631,12 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
         return (
           <section key={entry.id} ref={el => { if (el) entryRefs.current.set(idx, el); else entryRefs.current.delete(idx); }}>
             {verseLabel && (
-              <p className="text-sm font-medium text-text-muted mb-3">
+              <p className="text-sm bg-surface-2 w-fit px-3 py-1 rounded-full font-medium text-text-muted mb-3">
                 {verseLabel}
               </p>
             )}
             <div
-              className="commentary-content text-base font-medium text-text-primary leading-8
+              className="commentary-content show text-base font-medium text-text-primary leading-8
                 [&_p]:mb-5 [&_p:last-child]:mb-0
                 [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
                 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2
@@ -670,107 +656,104 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
   );
 }
 
-// ── Lexicon content ────────────────────────────────────────────────────────────
+// ── Translation selector dropdown ─────────────────────────────────────────────
 
-function LexiconContent({ hasLexiconResources }: { hasLexiconResources: boolean }) {
-  const lexiconEntry    = useResourcesStore(s => s.lexiconEntry);
-  const lexiconResults  = useResourcesStore(s => s.lexiconResults);
-  const isLoadingLexicon = useResourcesStore(s => s.isLoadingLexicon);
-  const searchLexicon   = useResourcesStore(s => s.searchLexicon);
-  const [query, setQuery] = useState("");
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  function handleSearch(value: string) {
-    setQuery(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!value.trim()) return;
-    debounceRef.current = setTimeout(() => {
-      searchLexicon(value.trim());
-    }, 350);
-  }
-
-  if (!hasLexiconResources) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-16">
-        <EmptyState
-          icon={Lexicon}
-          title="No lexicon installed"
-          description="Download a lexicon to look up word definitions"
-        />
-      </div>
-    );
-  }
-
-  const showEmpty = !isLoadingLexicon && !query.trim() && !lexiconEntry;
-  const showNoResults = !isLoadingLexicon && query.trim() && !lexiconResults.length && !lexiconEntry;
-
-  return (
-    <div className="flex flex-col gap-4">
-      {/* Search input */}
-      <Input
-        placeholder="Search word or Strong's number…"
-        value={query}
-        onChange={e => handleSearch(e.target.value)}
-      />
-
-      {isLoadingLexicon && <Loading />}
-
-      {showEmpty && (
-        <div className="flex flex-1 items-center justify-center py-16">
-          <EmptyState
-            icon={Lexicon}
-            title="Lexicon lookup"
-            description="Search a word or Strong's number to see its definition"
+function TranslationSelectorMenu({
+  translations,
+  selectedId,
+  onSelect,
+  onClose,
+  pos,
+}: {
+  translations: Translation[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+  onClose: () => void;
+  pos: { top: number; right: number };
+}) {
+  const { isTranslationLocal, downloadTranslation, removeTranslation } = useResourcesStore();
+  return createPortal(
+    <>
+      <div className="fixed inset-0 z-1000" onClick={onClose} />
+      <motion.div
+        className="fixed z-1001 flex flex-col gap-1 p-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl w-80 max-h-80 overflow-y-auto scrollbar-none"
+        initial={{ opacity: 0, scale: 0.96, y: -4 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: -4, transition: { duration: 0.1, ease: [0.16, 1, 0.3, 1] } }}
+        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+        style={{ top: pos.top, right: pos.right }}
+      >
+        {translations.map(t => (
+          <ResourceCard
+            key={t.id}
+            abbr={t.abbreviation}
+            title={t.title}
+            subtitle={t.license ?? undefined}
+            isSelected={t.id === selectedId}
+            isLocal={isTranslationLocal(t.id)}
+            onSelect={() => { onSelect(t.id); onClose(); }}
+            onDownload={() => downloadTranslation(t.id)}
+            onRemove={() => removeTranslation(t.id)}
           />
-        </div>
-      )}
-
-      {showNoResults && (
-        <div className="flex flex-1 items-center justify-center py-8">
-          <EmptyState
-            icon={Search}
-            title="No results"
-            description={`Nothing found for "${query}"`}
-          />
-        </div>
-      )}
-
-      {/* Pinned entry — from word tap in scripture */}
-      {lexiconEntry && (
-        <LexiconCard entry={lexiconEntry} pinned />
-      )}
-
-      {/* Search results */}
-      {!isLoadingLexicon && lexiconResults.map(r => (
-        <LexiconCard key={r.id} entry={r} />
-      ))}
-    </div>
+        ))}
+      </motion.div>
+    </>,
+    document.body,
   );
 }
 
-function LexiconCard({
-  entry,
-  pinned = false,
-}: {
-  entry: { strongs_number: string; word: string; transliteration: string | null; pronunciation: string | null; definition: string; kjv_definition: string | null; language: string };
-  pinned?: boolean;
-}) {
+// ── Compare content ───────────────────────────────────────────────────────────
+
+function CompareContent() {
+  const currentBook          = useBibleStore(s => s.currentBook);
+  const chapters             = useBibleStore(s => s.chapters);
+  const translations         = useBibleStore(s => s.translations);
+  const activeTranslation    = useBibleStore(s => s.activeTranslation);
+  const compareTranslationId = useResourcesStore(s => s.compareTranslationId);
+  const setCompareTranslationId = useResourcesStore(s => s.setCompareTranslationId);
+
+  const [allChapterVerses, setAllChapterVerses] = useState<{ chapter: Chapter; verses: Verse[] }[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Auto-pick the translation immediately after the active one on first open
+  useEffect(() => {
+    if (compareTranslationId || !activeTranslation || !translations.length) return;
+    const idx = translations.findIndex(t => t.id === activeTranslation.id);
+    const next = translations[idx + 1] ?? translations[idx - 1];
+    if (next) setCompareTranslationId(next.id);
+  }, [compareTranslationId, activeTranslation?.id, translations.length]);
+
+  // Load all chapters in the compare translation — mirrors what the main reader does
+  useEffect(() => {
+    if (!currentBook || !compareTranslationId || !chapters.length) return;
+    let cancelled = false;
+    setIsLoading(true);
+    Promise.all(
+      chapters.map(ch => fetchVerses(ch.id, compareTranslationId).then(verses => ({ chapter: ch, verses })))
+    ).then(results => {
+      if (cancelled) return;
+      setAllChapterVerses(results.sort((a, b) => a.chapter.number - b.chapter.number));
+    }).finally(() => { if (!cancelled) setIsLoading(false); });
+    return () => { cancelled = true; };
+  }, [currentBook?.id, compareTranslationId, chapters.length]);
+
+  if (!currentBook) return null;
+
   return (
-    <div className={`flex flex-col gap-2 p-3 rounded-xl border ${pinned ? "bg-surface-0 border-border-brand" : "bg-surface-0 border-border-gray-1"}`}>
-      <div className="flex items-baseline gap-2 flex-wrap">
-        <span className="text-base font-medium text-text-primary">{entry.word}</span>
-        {entry.transliteration && (
-          <span className="text-xs text-text-muted italic">{entry.transliteration}</span>
-        )}
-        {entry.pronunciation && (
-          <span className="text-xs text-text-muted">({entry.pronunciation})</span>
-        )}
-        <span className="ml-auto text-xs font-medium text-text-brand shrink-0">{entry.strongs_number}</span>
-      </div>
-      <p className="text-sm text-text-primary leading-relaxed">{entry.definition}</p>
-      {entry.kjv_definition && entry.kjv_definition !== entry.definition && (
-        <p className="text-xs text-text-muted leading-relaxed border-t border-border-gray-1 pt-2">{entry.kjv_definition}</p>
-      )}
+    <div className="flex flex-col gap-8 pb-16 w-full">
+      {chapters.map(chapter => {
+        const found = allChapterVerses.find(acv => acv.chapter.id === chapter.id);
+        return (
+          <ChapterBlock
+            key={chapter.id}
+            bookId={currentBook.id}
+            chapterNumber={chapter.number}
+            verses={found?.verses ?? []}
+            isLoading={isLoading && !found}
+            isEmpty={!isLoading && !!found && found.verses.length === 0}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -855,91 +838,39 @@ function ConcordanceContent() {
 // ── ResourcesPanelContent ──────────────────────────────────────────────────────
 
 export function ResourcesPanelContent() {
-  const [openMenuTab, setOpenMenuTab] = useState<PanelTab | null>(null);
-  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
-  const tabRefs = useRef<Map<PanelTab, HTMLElement>>(new Map());
-
-  const {
-    resources,
-    commentaries,
-    activeCommentaryId,
-    activeTab: activeTabRaw,
-    setActiveTab: setActiveTabStore,
-    isLoadingResources,
-    loadResources,
-    setActiveCommentary,
-  } = useResourcesStore();
+  const { resources, commentaries, activeTab: activeTabRaw, loadResources } = useResourcesStore();
+  const panelScrollRef = useRef<HTMLDivElement>(null);
 
   const hasCommentaryResources = commentaries.length > 0;
-
   const activeTab = (activeTabRaw as PanelTab) ?? "commentary";
 
   useEffect(() => {
     if (!resources.length) loadResources();
   }, []);
 
-  const byType = {
-    commentary:  resources.filter(r => r.type === "commentary"),
-    concordance: resources.filter(r => r.type === "concordance"),
-  };
-
-  const activeCommentaryResourceId = commentaries.find(c => c.id === activeCommentaryId)?.resource_id ?? null;
-
-  // Primary action — switches content view without opening the menu
-  function handleTabSelect(tab: PanelTab) {
-    setActiveTabStore(tab as string as any);
-    setOpenMenuTab(null);
-  }
-
-  // Chevron action — opens the resource selector for that type
-  function handleTabMenuOpen(tab: PanelTab) {
-    const btn = tabRefs.current.get(tab);
-    const items = byType[tab as keyof typeof byType] ?? [];
-    if (!btn || !items.length) return;
-    const r = btn.getBoundingClientRect();
-    setMenuPos({ top: r.bottom + 6, left: r.left });
-    setOpenMenuTab(openMenuTab === tab ? null : tab);
-  }
-
-  function handleCommentarySelect(resourceId: number) {
-    const commentary = commentaries.find(c => c.resource_id === resourceId);
-    if (commentary) setActiveCommentary(commentary.id);
-  }
-
-  function handleResourceSelect(tab: PanelTab, resourceId: number) {
-    if (tab === "commentary") handleCommentarySelect(resourceId);
-    // lexicon / concordance / maps selection can be wired here later
-  }
-
-  const openMenuItems = openMenuTab
-    ? byType[openMenuTab as keyof typeof byType] ?? []
-    : [];
-
-  const openMenuSelectedId = openMenuTab === "commentary" ? activeCommentaryResourceId : null;
+  // Register compare scroll container + bidirectional sync with main reader
+  useEffect(() => {
+    if (activeTab !== "compare") {
+      registerCompareScroll(null);
+      return;
+    }
+    const el = panelScrollRef.current;
+    if (!el) return;
+    registerCompareScroll(el);
+    el.addEventListener("scroll", onCompareScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onCompareScroll);
+      registerCompareScroll(null);
+    };
+  }, [activeTab]);
 
   return (
-    <div
-      className="flex flex-col items-center w-full h-full"
-    >
-      {/* Content — always shows resource content, never a library list */}
-      <SelectionContainer className="flex flex-col flex-1 w-full overflow-y-auto gap-6 scrollbar-none" style={{ paddingLeft: "clamp(1.5rem, 8%, 3rem)", paddingRight: "clamp(1.5rem, 8%, 3rem)", paddingTop: "3.5rem", paddingBottom: "1.5rem" }}>
-        {activeTab === "commentary" && (
-          <CommentaryContent hasCommentaryResources={hasCommentaryResources} />
-        )}
-
+    <div className="flex flex-col px-2 pt-12 items-center overflow-visible w-full h-full">
+      <SelectionContainer ref={panelScrollRef} className="flex flex-col flex-1 w-full overflow-y-auto gap-8 scrollbar-none">
+        {activeTab === "commentary"  && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
         {activeTab === "concordance" && <ConcordanceContent />}
+        {activeTab === "compare"     && <CompareContent />}
       </SelectionContainer>
-
-      {/* Resource selector dropdown — opens below the clicked tab button */}
-      {openMenuTab && openMenuItems.length > 0 && (
-        <ResourceSelectorMenu
-          items={openMenuItems}
-          selectedId={openMenuSelectedId}
-          onSelect={(id) => handleResourceSelect(openMenuTab, id)}
-          onClose={() => setOpenMenuTab(null)}
-          pos={menuPos}
-        />
-      )}
     </div>
   );
 }
@@ -947,25 +878,29 @@ export function ResourcesPanelContent() {
 // ── ResourcesPanelActions — full-width header row ──────────────────────────────
 
 export function ResourcesPanelActions() {
-  const { activeTab, setActiveTab, resources, commentaries, activeCommentaryId, setActiveCommentary } = useResourcesStore();
+  const { activeTab, setActiveTab, resources, commentaries, activeCommentaryId, setActiveCommentary, compareTranslationId, setCompareTranslationId } = useResourcesStore();
+  const translations      = useBibleStore(s => s.translations);
+  const activeTranslation = useBibleStore(s => s.activeTranslation);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+  const [menuPos, setMenuPos]   = useState({ top: 0, right: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
 
-  const commentaryResources = resources.filter(r => r.type === "commentary");
-  const activeCommentary    = commentaries.find(c => c.id === activeCommentaryId);
-  const activeResource      = resources.find(r => r.id === activeCommentary?.resource_id);
-  const activeResourceId    = activeCommentary?.resource_id ?? null;
+  const commentaryResources    = resources.filter(r => r.type === "commentary");
+  const activeCommentary       = commentaries.find(c => c.id === activeCommentaryId);
+  const activeResource         = resources.find(r => r.id === activeCommentary?.resource_id);
+  const activeResourceId       = activeCommentary?.resource_id ?? null;
+  const compareTranslation     = translations.find(t => t.id === compareTranslationId);
+  const compareOptions         = translations.filter(t => t.id !== activeTranslation?.id);
 
   function handleTrigger() {
     if (triggerRef.current) {
       const r = triggerRef.current.getBoundingClientRect();
-      setMenuPos({ top: r.bottom + 6, left: r.right - 320 });
+      setMenuPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
     }
     setMenuOpen(v => !v);
   }
 
-  function handleSelect(resourceId: number) {
+  function handleSelectCommentary(resourceId: number) {
     const commentary = commentaries.find(c => c.resource_id === resourceId);
     if (commentary) setActiveCommentary(commentary.id);
   }
@@ -975,24 +910,43 @@ export function ResourcesPanelActions() {
       <ToggleGroup
         variant="toggle"
         value={activeTab ?? "commentary"}
-        onChange={(v) => setActiveTab(v as any)}
-        options={TABS.map((t) => ({ label: t.label, value: t.value, icon: t.icon }))}
-        iconOnly
+        onChange={(v) => { setActiveTab(v as any); setMenuOpen(false); }}
+        options={TABS.map((t) => ({ label: t.label, value: t.value }))}
       />
       {activeTab === "commentary" && commentaryResources.length > 0 && (
         <div ref={triggerRef}>
           <ButtonTrigger variant="primary" open={menuOpen} onClick={handleTrigger}>
             {activeResource ? stripSuffix(activeResource.name).slice(0, 14) : "Select"}
           </ButtonTrigger>
-          {menuOpen && (
-            <ResourceSelectorMenu
-              items={commentaryResources}
-              selectedId={activeResourceId}
-              onSelect={handleSelect}
-              onClose={() => setMenuOpen(false)}
-              pos={menuPos}
-            />
-          )}
+          <AnimatePresence>
+            {menuOpen && (
+              <ResourceSelectorMenu
+                items={commentaryResources}
+                selectedId={activeResourceId}
+                onSelect={handleSelectCommentary}
+                onClose={() => setMenuOpen(false)}
+                pos={menuPos}
+              />
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+      {activeTab === "compare" && compareOptions.length > 0 && (
+        <div ref={triggerRef}>
+          <ButtonTrigger variant="primary" open={menuOpen} onClick={handleTrigger}>
+            {compareTranslation ? compareTranslation.abbreviation : "Select"}
+          </ButtonTrigger>
+          <AnimatePresence>
+            {menuOpen && (
+              <TranslationSelectorMenu
+                translations={compareOptions}
+                selectedId={compareTranslationId}
+                onSelect={setCompareTranslationId}
+                onClose={() => setMenuOpen(false)}
+                pos={menuPos}
+              />
+            )}
+          </AnimatePresence>
         </div>
       )}
     </div>

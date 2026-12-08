@@ -112,8 +112,8 @@ export function ResourceCard({
       {/* More menu — portal, positioned below the More button */}
       {menuOpen && createPortal(
         <>
-          <div className="fixed inset-0 z-[1000]" onClick={() => setMenuOpen(false)} />
-          <div className="fixed z-[1001]" style={{ top: menuPos.top, left: menuPos.left }}>
+          <div className="fixed inset-0 z-1000" onClick={() => setMenuOpen(false)} />
+          <div className="fixed z-1001" style={{ top: menuPos.top, left: menuPos.left }}>
             <Menu>
               <MenuItem
                 icon={Cloud}

@@ -26,6 +26,7 @@ export interface VerseBlockProps {
   searchQuery?: string;
   searchRange?: { start: number; end: number };
   /** Callback to register the verse text span with ChapterBlock for selection detection */
+  dimText?: boolean;
   onRegisterTextRef?: (el: HTMLSpanElement | null) => void;
   /** Called when the user clicks an existing highlight mark */
   onHighlightClick?: (start: number, end: number, color: HighlightColor, rect: DOMRect) => void;
@@ -77,6 +78,7 @@ export function VerseBlock({
   hasNote,
   searchQuery,
   searchRange,
+  dimText,
   onRegisterTextRef,
   onHighlightClick,
 }: VerseBlockProps) {
@@ -125,7 +127,7 @@ export function VerseBlock({
 
       <span
         ref={onRegisterTextRef}
-        className="text-base font-medium leading-6.25 text-text-primary grow cursor-text"
+        className={`text-base font-medium leading-6.25 grow cursor-text ${dimText ? "text-text-muted" : "text-text-primary"}`}
       >
         {renderWithSearch()}
       </span>
