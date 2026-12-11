@@ -37,15 +37,15 @@ export function Input({
           className={[
             "h-9 w-full rounded-xl",
             "bg-surface-1",
-            error ? "border border-red-500" : "border border-border-gray-1",
+            error ? "border border-danger" : "border border-border-gray-1",
             icon ? "pl-8" : "pl-3",
             showClear ? "pr-8" : "pr-3",
             "py-1.5",
-            "text-sm text-text-primary",
+            "text-sm text-text-primary placeholder:text-text-muted",
             "outline-none",
             "transition-[color,border-color,box-shadow]",
             error
-              ? "focus:border-red-500"
+              ? "focus:border-danger"
               : "focus:border-border-brand focus:shadow-element-box-shadow",
             "disabled:cursor-not-allowed disabled:opacity-50",
             className,
@@ -66,7 +66,7 @@ export function Input({
       </div>
 
       {error && (
-        <p className="text-xs text-red-500 leading-tight">{error}</p>
+        <p className="text-xs text-danger leading-tight">{error}</p>
       )}
     </div>
   );

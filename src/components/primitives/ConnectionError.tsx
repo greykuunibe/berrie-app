@@ -9,7 +9,7 @@ export interface ConnectionErrorProps {
 export function ConnectionError({ onRetry, message }: ConnectionErrorProps) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 w-full h-full py-16">
-      <WifiOff width={48} height={48} className="text-surface-2" aria-hidden="true" />
+      <WifiOff width={48} height={48} className="text-text-muted/75" aria-hidden="true" />
       <div className="flex flex-col items-center gap-1.5">
         <p className="text-base text-text-primary text-center leading-none">
           Connection failed

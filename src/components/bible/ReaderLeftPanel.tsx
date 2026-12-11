@@ -144,7 +144,8 @@ export function ReaderLeftPanel({
                   <span
                     className="w-4 h-4 rounded-sm shrink-0"
                     style={{
-                      background: HIGHLIGHT_COLORS[h.color as HighlightColor]?.bg ?? "#E7E5E4",
+                      background: HIGHLIGHT_COLORS[h.color as HighlightColor]?.swatch ?? "var(--color-border-gray-2)",
+                      border: `1px solid ${HIGHLIGHT_COLORS[h.color as HighlightColor]?.border ?? "var(--color-border-gray-2)"}`,
                     }}
                   />
                   {excerpt && (
@@ -205,7 +206,7 @@ export function ReaderLeftPanel({
                       <button
                         key={`${r.chapter}:${r.verse}`}
                         type="button"
-                        className="flex flex-col gap-0.5 cursor-pointer py-2 px-2 rounded-lg bg-surface-0 transition-colors text-left w-full"
+                        className="flex flex-col gap-0.5 cursor-pointer py-2 px-2 rounded-lg bg-surface-0 hover:bg-surface-2 transition-colors text-left w-full"
                         onClick={() =>
                           onScrollToVerse(r.chapter, r.verse, {
                             query: normalizedQuery,

@@ -68,37 +68,37 @@ export function FeatureCover({
         style={{
           ...outerStyle,
           borderRadius: t.r1,
-          border: "1px solid #E7E5E4",
+          border: "1px solid var(--color-border-gray-1)",
           padding: t.pad,
           filter: (size === "sm" || size === "xs")
             ? undefined
-            : "drop-shadow(0px 2px 4px rgba(0,0,0,0.04)) drop-shadow(0px 0px 0px rgba(0,0,0,0.06))",
+            : "drop-shadow(0px 3px 6px rgba(12,9,8,0.34)) drop-shadow(0px 1px 2px rgba(12,9,8,0.22))",
           boxShadow: (size === "sm" || size === "xs")
-            ? "0px 0.632911px 1.26582px rgba(0,0,0,0.04)"
+            ? "0px 1px 3px rgba(12,9,8,0.3)"
             : undefined,
           cursor: onClick ? "pointer" : "default",
-          background: (size === "sm" || size === "xs") ? "#FAFAFA" : undefined,
+          background: (size === "sm" || size === "xs") ? "var(--color-surface-2)" : "var(--color-surface-1)",
         }}
       >
         {/* Inner frame */}
         <div
           className="flex flex-1"
           style={{
-            background: "#FAFAFA",
-            border: `${(size === "sm" || size === "xs") ? 0.316 : 1}px solid #E7E5E4`,
+            background: "var(--color-surface-2)",
+            border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-2)`,
             borderRadius: t.r2,
             padding: t.pad,
-            boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+            boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
           }}
         >
           {/* Cover surface */}
           <div
             className="relative flex-1 overflow-hidden"
             style={{
-              background: "#F5F5F4",
-              border: `${(size === "sm" || size === "xs") ? 0.316 : 1}px solid #E7E5E4`,
+              background: "var(--color-surface-1)",
+              border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
               borderRadius: t.r3,
-              boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+              boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
             }}
           >
             {/* Background — shader or plain surface */}
@@ -141,18 +141,18 @@ export function FeatureCover({
         style={{
           width: 29, height: 37,
           borderRadius: 3, padding: 1,
-          background: "#F5F5F4",
-          border: "0.2px solid #E7E5E4",
-          boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+          background: "var(--color-surface-2)",
+          border: "0.5px solid var(--color-border-gray-2)",
+          boxShadow: "0px 2px 4px rgba(12,9,8,0.3)",
           cursor: onClick ? "pointer" : "default",
           position: "relative",
           overflow: "hidden",
         }}
       >
-        <div style={{ background: "#FAFAFA", border: "0.2px solid #E7E5E4", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
+        <div style={{ background: "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
           {/* Simulated text lines */}
           {[3.41, 4.91, 6.41].map((top, i) => (
-            <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "#121212", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
+            <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "var(--color-text-muted)", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
           ))}
         </div>
       </div>
@@ -175,9 +175,9 @@ export function FeatureCover({
       <div
         style={{
           width: n.w, height: n.cardH, flexShrink: 0,
-          background: "#FAFAFA",
-          border: `1px solid #E7E5E4`,
-          boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+          background: "var(--color-surface-2)",
+          border: "1px solid var(--color-border-gray-2)",
+          boxShadow: "0px 3px 8px rgba(12,9,8,0.32)",
           borderRadius: n.r1,
           position: "relative",
         }}
@@ -189,9 +189,9 @@ export function FeatureCover({
           position: "absolute",
           left: n.pad, right: n.pad,
           top: 3, bottom: n.pad + 1,
-          background: "#F5F5F4",
-          border: `1px solid #E7E5E4`,
-          boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+          background: "var(--color-surface-1)",
+          border: "1px solid var(--color-border-gray-1)",
+          boxShadow: "0px 3px 8px rgba(12,9,8,0.32)",
           borderRadius: n.r2,
         }}
       >
@@ -199,20 +199,20 @@ export function FeatureCover({
         <div
           style={{
             position: "absolute", inset: n.pad,
-            background: "#FAFAFA",
-            border: `1px solid #E7E5E4`,
-            boxShadow: "0px 2px 4px rgba(0,0,0,0.04)",
+            background: "var(--color-surface-2)",
+            border: "1px solid var(--color-border-gray-2)",
+            boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
             borderRadius: n.r3,
             overflow: "hidden",
           }}
         >
           {/* Title area at the top of the page */}
           <div style={{ padding: `${n.titlePad}px ${n.titlePad}px 0` }}>
-            <div style={{ borderBottom: "1px solid #E7E5E4", paddingBottom: 8 }}>
+            <div style={{ borderBottom: "1px solid var(--color-border-gray-1)", paddingBottom: 8 }}>
               <p style={{
                 fontFamily: "DM Sans", fontWeight: 500,
                 fontSize: n.titleFs, lineHeight: `${n.titleFs + 6}px`,
-                color: "#121212", margin: 0,
+                color: "var(--color-text-primary)", margin: 0,
                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
               }}>
                 {title}
@@ -221,7 +221,7 @@ export function FeatureCover({
                 <p style={{
                   fontFamily: "DM Sans", fontWeight: 400,
                   fontSize: n.subFs, lineHeight: `${n.subFs + 4}px`,
-                  color: "#838383", margin: 0,
+                  color: "var(--color-text-muted)", margin: 0,
                 }}>
                   {subtitle}
                 </p>
