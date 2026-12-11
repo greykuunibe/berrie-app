@@ -60,7 +60,6 @@ const router = createHashRouter([
     element: <AppLayout />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: null },
       {
         path: "search",
         element: (
