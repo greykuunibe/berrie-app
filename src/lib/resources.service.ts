@@ -26,31 +26,38 @@ export async function fetchResources(
   type?: ResourceType,
   signal?: AbortSignal,
 ): Promise<Resource[]> {
-  return dedupeInFlight(`resources:list:${type ?? "all"}`, async () => {
-    let query = supabase
-      .from("resources")
-      .select("*")
-      .order("type")
-      .order("name");
-    if (type) query = query.eq("type", type);
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as Resource[];
-  });
+  return dedupeInFlight(
+    `resources:list:${type ?? "all"}`,
+    async (sharedSignal) => {
+      let query = supabase
+        .from("resources")
+        .select("*")
+        .order("type")
+        .order("name")
+        .abortSignal(sharedSignal);
+      if (type) query = query.eq("type", type);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as Resource[];
+    },
+    signal,
+  );
 }
 
 export async function fetchCommentaries(signal?: AbortSignal): Promise<Commentary[]> {
-  return dedupeInFlight("resources:commentaries", async () => {
-    let query = supabase
-      .from("commentaries")
-      .select("*")
-      .order("name");
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as Commentary[];
-  });
+  return dedupeInFlight(
+    "resources:commentaries",
+    async (sharedSignal) => {
+      const { data, error } = await supabase
+        .from("commentaries")
+        .select("*")
+        .order("name")
+        .abortSignal(sharedSignal);
+      if (error) throw error;
+      return (data ?? []) as Commentary[];
+    },
+    signal,
+  );
 }
 
 export async function fetchCommentaryForChapter(
@@ -58,18 +65,22 @@ export async function fetchCommentaryForChapter(
   commentaryId?: number,
   signal?: AbortSignal,
 ): Promise<CommentaryEntry[]> {
-  return dedupeInFlight(`resources:commentary:${commentaryId ?? "all"}:${chapterId}`, async () => {
-    let query = supabase
-      .from("commentary_entries")
-      .select("*")
-      .eq("chapter_id", chapterId)
-      .order("from_verse");
-    if (commentaryId) query = query.eq("commentary_id", commentaryId);
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as CommentaryEntry[];
-  });
+  return dedupeInFlight(
+    `resources:commentary:${commentaryId ?? "all"}:${chapterId}`,
+    async (sharedSignal) => {
+      let query = supabase
+        .from("commentary_entries")
+        .select("*")
+        .eq("chapter_id", chapterId)
+        .order("from_verse")
+        .abortSignal(sharedSignal);
+      if (commentaryId) query = query.eq("commentary_id", commentaryId);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as CommentaryEntry[];
+    },
+    signal,
+  );
 }
 
 export async function fetchLexiconEntry(

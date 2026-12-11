@@ -64,9 +64,8 @@ export function OTPInput({
   return (
     <div className="flex items-center gap-1" onPaste={handlePaste}>
       {[0, 1, 2].map((i) => (
-        <div className="w-fit h-fit flex items-center justify-center p-0.5 border border-border-gray-1 rounded-[14px] ">
+        <div key={i} className="w-fit h-fit flex items-center justify-center p-0.5 border border-border-gray-1 rounded-[14px] ">
           <input
-            key={i}
             ref={(el) => {
               refs.current[i] = el;
             }}
@@ -83,9 +82,8 @@ export function OTPInput({
       ))}
       <div className="w-4" aria-hidden="true" />
       {[3, 4, 5].map((i) => (
-        <div className="w-fit h-fit flex items-center justify-center p-0.5 border border-border-gray-1 rounded-[14px] ">
+        <div key={i} className="w-fit h-fit flex items-center justify-center p-0.5 border border-border-gray-1 rounded-[14px] ">
           <input
-            key={i}
             ref={(el) => {
               refs.current[i] = el;
             }}

@@ -40,7 +40,7 @@ export function ResourceCard({
     e.stopPropagation();
     if (!moreRef.current) return;
     const r = moreRef.current.getBoundingClientRect();
-    setMenuPos({ top: r.bottom + 4, left: r.right - 200 });
+    setMenuPos({ top: r.bottom + 4, left: Math.max(8, r.right - 200) });
     setMenuOpen(v => !v);
   }
 

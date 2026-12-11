@@ -24,7 +24,7 @@ function Toast({ toast }: { toast: ToastItem }) {
     if (!toast.duration) return;
     const t = setTimeout(() => remove(toast.id), toast.duration);
     return () => clearTimeout(t);
-  }, [toast.id, toast.duration]);
+  }, [toast.id, toast.duration, remove]);
 
   return (
     <motion.div

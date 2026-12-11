@@ -1,6 +1,7 @@
 export * from "./CVSelector";
 export * from "./VerseBlock";
 export * from "./ChapterBlock";
+export * from "./highlight";
 export * from "./TextSelectionToolbar";
 export * from "./ResourcePanel";
 export * from "./ChapterPanelActions";

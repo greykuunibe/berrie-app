@@ -1,9 +1,7 @@
 import { useRef, useState, useEffect, forwardRef, type ReactNode, type CSSProperties } from "react";
-import { toast } from "@/lib/toast";
 import { createPortal } from "react-dom";
 import { TextSelectionToolbar } from "@components/bible/TextSelectionToolbar";
-import { HIGHLIGHT_COLORS } from "@components/bible/TextSelectionToolbar";
-import type { HighlightColor } from "@components/bible/TextSelectionToolbar";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "@components/bible/highlight";
 
 // ── CSS Custom Highlight API setup ────────────────────────────────────────────
 
@@ -55,7 +53,7 @@ export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerP
   const containerRef = useRef<HTMLDivElement>(null);
   const skipNextMouseUp = useRef(false);
   const pendingRange = useRef<Range | null>(null);
-  const [toolbar, setToolbar] = useState<{ top: number; left: number } | null>(null);
+  const [toolbar, setToolbar] = useState<{ top: number; left: number; text: string } | null>(null);
 
   useEffect(() => { ensureHighlightStyles(); }, []);
 
@@ -74,7 +72,7 @@ export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerP
 
     pendingRange.current = range.cloneRange();
     const rect = range.getBoundingClientRect();
-    setToolbar({ top: rect.top, left: rect.left + rect.width / 2 });
+    setToolbar({ top: rect.top, left: rect.left + rect.width / 2, text: sel.toString() });
   }
 
   function dismiss() {
@@ -86,16 +84,6 @@ export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerP
   function handleHighlight(color: HighlightColor | null) {
     if (color && pendingRange.current) {
       addHighlightRange(pendingRange.current, color);
-    }
-    dismiss();
-  }
-
-  function handleCopy() {
-    const text = window.getSelection()?.toString();
-    if (text) {
-      navigator.clipboard.writeText(text)
-        .then(() => toast.success("Copied to clipboard"))
-        .catch(() => toast.error("Failed to copy"));
     }
     dismiss();
   }
@@ -127,9 +115,10 @@ export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerP
           >
             <TextSelectionToolbar
               activeColor={null}
+              selectedText={toolbar.text}
               onHighlight={handleHighlight}
-              onSaveNote={() => dismiss()}
-              onClose={handleCopy}
+              onSaveNote={dismiss}
+              onClose={dismiss}
             />
           </div>
         </>,

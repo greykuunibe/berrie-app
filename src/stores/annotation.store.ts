@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { supabase } from "@/lib/supabase";
 import {
+  getSessionUserId,
   fetchAnnotationsForBook,
   fetchAnnotationsForChapter,
   replaceHighlightRange,
@@ -140,8 +141,13 @@ export const useAnnotationStore = create<AnnotationStore>()((set, get) => ({
 
   loadBook: async (bookId) => {
     if (_loadedBooks.has(bookId)) return;
+    const userId = await getSessionUserId();
+    if (!userId) return;
 
     const { highlights, notes } = await fetchAnnotationsForBook(bookId);
+
+    // Discard if user signed out or switched mid-flight
+    if (_activeUserId !== undefined && _activeUserId !== userId) return;
 
     const hlByChapter: Record<string, StoredHighlight[]> = {};
     for (const h of highlights) {
@@ -184,8 +190,11 @@ export const useAnnotationStore = create<AnnotationStore>()((set, get) => ({
   loadChapter: async (bookId, chapterNumber) => {
     const key = chapterKey(bookId, chapterNumber);
     if (_loadedBooks.has(bookId) || _loadedChapters.has(key)) return;
+    const userId = await getSessionUserId();
+    if (!userId) return;
 
     const { highlights, notes } = await fetchAnnotationsForChapter(bookId, chapterNumber);
+    if (_activeUserId !== undefined && _activeUserId !== userId) return;
 
     const hlList: StoredHighlight[] = highlights.map((h) => ({
       dbId: h.id,

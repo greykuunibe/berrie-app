@@ -8,7 +8,7 @@ import { useAnnotationStore, chapterKey } from "@/stores/annotation.store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toWords } from "@/lib/toWords";
 import { toast } from "@/lib/toast";
-import type { HighlightColor } from "./TextSelectionToolbar";
+import type { HighlightColor } from "./highlight";
 import type { TextHighlight } from "./VerseBlock";
 import type { StoredHighlight, StoredNote } from "@/stores/annotation.store";
 import type { Verse } from "@/types";
@@ -314,6 +314,7 @@ export const ChapterBlock = memo(function ChapterBlock({
             >
               <TextSelectionToolbar
                 activeColor={overlappingColor}
+                selectedText={activeSelection.text}
                 onHighlight={(color) => {
                   const first = activeSelection.ranges[0];
                   const last = activeSelection.ranges[activeSelection.ranges.length - 1];
@@ -335,15 +336,7 @@ export const ChapterBlock = memo(function ChapterBlock({
                     dismiss();
                   });
                 }}
-                onClose={() => {
-                  const text = activeSelection?.text ?? "";
-                  if (text) {
-                    navigator.clipboard.writeText(text)
-                      .then(() => toast.success("Copied to clipboard"))
-                      .catch(() => toast.error("Failed to copy"));
-                  }
-                  dismiss();
-                }}
+                onClose={dismiss}
               />
             </div>
           </>,

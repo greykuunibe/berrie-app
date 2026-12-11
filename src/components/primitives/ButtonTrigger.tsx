@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
-import { Button, variantStyles } from "@components/primitives/Button";
+import { Button } from "@components/primitives/Button";
+import { variantStyles } from "@components/primitives/buttonStyles";
 import { Icon } from "@components/primitives/Icons";
 import { ChevronDown } from "@Icons";
 

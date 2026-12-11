@@ -2,9 +2,8 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { Binoculars, Highlight, Notes, Bars } from "@Icons";
 import { ToggleGroup, FeatureCover, BookShader, Input } from "@components/primitives";
-import { HIGHLIGHT_COLORS } from "./TextSelectionToolbar";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlight";
 import { CVSelector } from "./CVSelector";
-import type { HighlightColor } from "./TextSelectionToolbar";
 
 // ── ReaderLeftPanel ────────────────────────────────────────────────────────────
 
