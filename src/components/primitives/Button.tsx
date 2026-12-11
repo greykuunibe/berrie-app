@@ -53,7 +53,7 @@ export function Button({
     try {
       await onAction?.();
       setInternalState("success");
-    } catch (error) {
+    } catch {
       setInternalState("failed");
     }
 

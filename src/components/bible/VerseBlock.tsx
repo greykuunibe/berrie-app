@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, useCallback, type ReactNode } from "react";
 import { Icon } from "@components/primitives/Icons";
 import { Note } from "@Icons";
 import { HIGHLIGHT_COLORS } from "./TextSelectionToolbar";
@@ -25,30 +25,38 @@ export interface VerseBlockProps {
   hasNote?: boolean;
   searchQuery?: string;
   searchRange?: { start: number; end: number };
-  /** Callback to register the verse text span with ChapterBlock for selection detection */
   dimText?: boolean;
+  /** Callback to register the verse text span with ChapterBlock for selection detection */
   onRegisterTextRef?: (el: HTMLSpanElement | null) => void;
+  /** Stable ref callback keyed by verse number (avoids per-verse inline closures) */
+  onRegisterVerseRef?: (verseNumber: number, el: HTMLSpanElement | null) => void;
   /** Called when the user clicks an existing highlight mark */
-  onHighlightClick?: (start: number, end: number, color: HighlightColor, rect: DOMRect) => void;
+  onHighlightClick?: (start: number, end: number, color: HighlightColor, rect: DOMRect, verseNumber: number) => void;
 }
+
+const EMPTY_HIGHLIGHTS: TextHighlight[] = [];
 
 // ── Render highlighted + reacted text ────────────────────────────────────────
 
 function renderHighlightedText(
   text: string,
   highlights: TextHighlight[],
-  onHighlightClick: (start: number, end: number, color: HighlightColor, rect: DOMRect) => void,
+  verseNumber: number,
+  onHighlightClick?: (start: number, end: number, color: HighlightColor, rect: DOMRect, verseNumber: number) => void,
 ) {
   if (!highlights.length) return <>{text}</>;
 
-  const pts = [...new Set([
-    0, text.length,
-    ...highlights.flatMap(h => [h.start, h.end]),
-  ])].sort((a, b) => a - b);
+  const pts = [
+    ...new Set([
+      0,
+      text.length,
+      ...highlights.flatMap((h) => [h.start, h.end]),
+    ]),
+  ].sort((a, b) => a - b);
 
   const atoms = pts.slice(0, -1).map((start, i) => {
     const end = pts[i + 1];
-    const hl = highlights.find(h => h.start <= start && h.end >= end) ?? null;
+    const hl = highlights.find((h) => h.start <= start && h.end >= end) ?? null;
     return { start, end, content: text.slice(start, end), hl };
   });
 
@@ -57,13 +65,22 @@ function renderHighlightedText(
       <mark
         key={`hl-${atom.start}-${i}`}
         style={{ background: HIGHLIGHT_COLORS[atom.hl.color].bg, borderRadius: 2, paddingInline: 1, cursor: "pointer" }}
-        onClick={(e) => { e.stopPropagation(); onHighlightClick(atom.hl!.start, atom.hl!.end, atom.hl!.color, (e.currentTarget as HTMLElement).getBoundingClientRect()); }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onHighlightClick?.(
+            atom.hl!.start,
+            atom.hl!.end,
+            atom.hl!.color,
+            (e.currentTarget as HTMLElement).getBoundingClientRect(),
+            verseNumber,
+          );
+        }}
       >
         {atom.content}
       </mark>
     ) : (
       <span key={`t-${atom.start}-${i}`}>{atom.content}</span>
-    )
+    ),
   );
 
   return <>{nodes}</>;
@@ -71,19 +88,30 @@ function renderHighlightedText(
 
 // ── VerseBlock ────────────────────────────────────────────────────────────────
 
-export function VerseBlock({
+export const VerseBlock = memo(function VerseBlock({
   number,
   text,
-  highlights = [],
+  highlights = EMPTY_HIGHLIGHTS,
   hasNote,
   searchQuery,
   searchRange,
   dimText,
   onRegisterTextRef,
+  onRegisterVerseRef,
   onHighlightClick,
 }: VerseBlockProps) {
+  const handleSpanRef = useCallback(
+    (el: HTMLSpanElement | null) => {
+      onRegisterTextRef?.(el);
+      onRegisterVerseRef?.(number, el);
+    },
+    [number, onRegisterTextRef, onRegisterVerseRef],
+  );
+
   function renderWithSearch() {
-    if (!searchQuery) return renderHighlightedText(text, highlights, onHighlightClick ?? (() => {}));
+    if (!searchQuery) {
+      return renderHighlightedText(text, highlights, number, onHighlightClick);
+    }
 
     const q = searchQuery.toLowerCase();
     const lower = text.toLowerCase();
@@ -113,7 +141,7 @@ export function VerseBlock({
             </mark>
           ) : (
             <span key={i}>{seg.content}</span>
-          )
+          ),
         )}
       </>
     );
@@ -126,7 +154,7 @@ export function VerseBlock({
       </span>
 
       <span
-        ref={onRegisterTextRef}
+        ref={handleSpanRef}
         className={`text-base font-medium leading-6.25 grow cursor-text ${dimText ? "text-text-muted" : "text-text-primary"}`}
       >
         {renderWithSearch()}
@@ -143,4 +171,4 @@ export function VerseBlock({
       )}
     </div>
   );
-}
+});

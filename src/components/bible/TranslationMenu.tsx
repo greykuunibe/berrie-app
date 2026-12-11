@@ -18,7 +18,9 @@ export function TranslationMenu() {
   const translations = useBibleStore((s) => s.translations);
   const activeTranslation = useBibleStore((s) => s.activeTranslation);
   const setActiveTranslation = useBibleStore((s) => s.setActiveTranslation);
-  const { localTranslationIds, downloadTranslation, removeTranslation } = useResourcesStore();
+  const localTranslationIds = useResourcesStore((s) => s.localTranslationIds);
+  const downloadTranslation = useResourcesStore((s) => s.downloadTranslation);
+  const removeTranslation = useResourcesStore((s) => s.removeTranslation);
 
   const sorted = [
     ...translations.filter((t) => t.id === activeTranslation?.id),

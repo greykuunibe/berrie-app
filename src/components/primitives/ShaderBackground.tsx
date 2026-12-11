@@ -199,10 +199,12 @@ export function ShaderBackground({
     gl.uniform4f(uni.transform, U.seed, rotate ?? U.rotate, drift ?? U.drift, U.oklab);
     gl.uniform4f(uni.cursor, 0, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
 
-    let raf = 0, lastNow: number | null = null, disposed = false;
+    const glCtx = gl;
+    const cvs = canvas;
+    let raf = 0, disposed = false;
     let visible = document.visibilityState === "visible", inView = true;
     const start = performance.now();
-    let bounds = canvas.getBoundingClientRect();
+    let bounds = cvs.getBoundingClientRect();
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -211,8 +213,8 @@ export function ShaderBackground({
       const ps = Math.min(1, Math.sqrt(2_000_000 / Math.max(1, rw * rh)));
       const w = Math.max(1, Math.round(rw * ps));
       const h = Math.max(1, Math.round(rh * ps));
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h);
+      if (cvs.width !== w || cvs.height !== h) {
+        cvs.width = w; cvs.height = h; glCtx.viewport(0, 0, w, h);
       }
     };
 
@@ -221,33 +223,31 @@ export function ShaderBackground({
     };
 
     const updateLayout = () => {
-      bounds = canvas.getBoundingClientRect(); resizeCanvas(); requestRender();
+      bounds = cvs.getBoundingClientRect(); resizeCanvas(); requestRender();
     };
 
     function render(now: number) {
       raf = 0;
       if (disposed || !visible || !inView) return;
-      lastNow = now;
       resizeCanvas();
-      gl.uniform4f(uni.scene, canvas.width, canvas.height, ((now - start) / 1000) * ts, activeColorCount);
-      gl.uniform4f(uni.space, UNIFORMS.offsetX, UNIFORMS.offsetY, 0, 0);
-      gl.uniform4f(uni.cursor, 0, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      glCtx.uniform4f(uni.scene, cvs.width, cvs.height, ((now - start) / 1000) * ts, activeColorCount);
+      glCtx.uniform4f(uni.space, UNIFORMS.offsetX, UNIFORMS.offsetY, 0, 0);
+      glCtx.uniform4f(uni.cursor, 0, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
+      glCtx.drawArrays(glCtx.TRIANGLES, 0, 3);
       if (Math.abs(ts) > 0.0001) requestRender();
-      else lastNow = null;
     }
 
     window.addEventListener("resize", updateLayout);
-    const ro = new ResizeObserver(updateLayout); ro.observe(canvas);
+    const ro = new ResizeObserver(updateLayout); ro.observe(cvs);
     const io = new IntersectionObserver(([e]) => {
       inView = e?.isIntersecting ?? true;
       if (inView) requestRender();
-      else if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; lastNow = null; }
-    }); io.observe(canvas);
+      else if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; }
+    }); io.observe(cvs);
     const onVis = () => {
       visible = document.visibilityState === "visible";
       if (visible) requestRender();
-      else if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; lastNow = null; }
+      else if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; }
     };
     document.addEventListener("visibilitychange", onVis);
     requestRender();

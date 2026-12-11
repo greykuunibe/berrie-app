@@ -11,7 +11,7 @@ export interface EmptyStateProps {
   };
 }
 
-export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
+export function EmptyState({ icon: Icon, title, action }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center gap-2 w-95.75 max-w-full">
       {/* Icon — large, surface-2 fill (decorative) */}

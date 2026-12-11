@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@components/primitives";
-import { Icon } from "@components/primitives/Icons";
 import { OpenPanel, Search } from "@Icons";
 import { useSidePanelStore } from "@/stores/sidePanel.store";
 

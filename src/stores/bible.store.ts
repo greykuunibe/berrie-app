@@ -1,11 +1,11 @@
 import { create } from "zustand";
-import type { Book, Chapter, Verse, Translation, Highlight } from "@/types";
+import type { Book, Chapter, Verse, Translation } from "@/types";
 import {
   fetchBooks,
   fetchChapters,
   fetchVerses,
   fetchTranslations,
-  clearVerseCache,
+  getCachedVerses,
 } from "@/lib/bible.service";
 
 interface BibleStore {
@@ -17,10 +17,10 @@ interface BibleStore {
   verses: Verse[];
   translations: Translation[];
   activeTranslation: Translation | null;
-  highlights: Highlight[];
   isLoadingBooks: boolean;
   isLoadingChapters: boolean;
   isLoadingVerses: boolean;
+  isLoadingTranslations: boolean;
   error: string | null;
 
   // Actions
@@ -31,10 +31,12 @@ interface BibleStore {
   selectBook: (book: Book) => void;
   selectChapter: (chapter: Chapter) => void;
   setActiveTranslation: (translation: Translation) => void;
-  addHighlight: (highlight: Highlight) => void;
-  removeHighlight: (bookId: number, chapter: number, verse: number) => void;
   clearError: () => void;
 }
+
+// Monotonic sequence counters prevent out-of-order async responses from overwriting newer state.
+let chaptersReqSeq = 0;
+let versesReqSeq = 0;
 
 export const useBibleStore = create<BibleStore>((set, get) => ({
   books: [],
@@ -44,18 +46,17 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
   verses: [],
   translations: [],
   activeTranslation: null,
-  highlights: [],
   isLoadingBooks: false,
   isLoadingChapters: false,
   isLoadingVerses: false,
+  isLoadingTranslations: false,
   error: null,
 
   loadBooks: async () => {
-    if (get().isLoadingBooks) return;
+    if (get().isLoadingBooks || get().books.length > 0) return;
     set({ isLoadingBooks: true, error: null });
     try {
       const books = await fetchBooks();
-      console.log("[bible] loadBooks →", books.length, "books");
       set({ books, isLoadingBooks: false });
     } catch (err) {
       console.error("[bible] loadBooks failed:", err);
@@ -64,11 +65,14 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
   },
 
   loadChapters: async (bookId: number) => {
-    set({ isLoadingChapters: true, error: null, chapters: [] });
+    const reqId = ++chaptersReqSeq;
+    set({ isLoadingChapters: true, error: null });
     try {
       const chapters = await fetchChapters(bookId);
+      if (reqId !== chaptersReqSeq) return;
       set({ chapters, isLoadingChapters: false });
     } catch (err) {
+      if (reqId !== chaptersReqSeq) return;
       set({ error: (err as Error).message, isLoadingChapters: false });
     }
   },
@@ -76,46 +80,59 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
   loadVerses: async (chapterId: number) => {
     const { activeTranslation } = get();
     if (!activeTranslation) return;
+
+    const cached = getCachedVerses(chapterId, activeTranslation.id);
+    if (cached) {
+      set({ verses: cached, isLoadingVerses: false, error: null });
+      return;
+    }
+
+    const reqId = ++versesReqSeq;
     set({ isLoadingVerses: true, error: null, verses: [] });
     try {
       const verses = await fetchVerses(chapterId, activeTranslation.id);
+      if (reqId !== versesReqSeq) return;
       set({ verses, isLoadingVerses: false });
     } catch (err) {
+      if (reqId !== versesReqSeq) return;
       set({ error: (err as Error).message, isLoadingVerses: false });
     }
   },
 
   loadTranslations: async () => {
+    if (get().isLoadingTranslations || get().translations.length > 0) return;
+    set({ isLoadingTranslations: true });
     try {
       const translations = await fetchTranslations();
+      const existing = get().activeTranslation;
       const activeTranslation =
-        translations.find((t) => t.abbreviation === "KJV") ?? translations[0] ?? null;
-      set({ translations, activeTranslation });
+        existing ??
+        translations.find((t) => t.abbreviation === "KJV") ??
+        translations[0] ??
+        null;
+      set({ translations, activeTranslation, isLoadingTranslations: false });
     } catch (err) {
-      set({ error: (err as Error).message });
+      set({ error: (err as Error).message, isLoadingTranslations: false });
     }
   },
 
-  selectBook: (book) =>
-    set({ currentBook: book, currentChapter: null, chapters: [], verses: [] }),
-
-  selectChapter: (chapter) =>
-    set({ currentChapter: chapter, verses: [] }),
-
-  setActiveTranslation: (translation) => {
-    clearVerseCache();
-    set({ activeTranslation: translation, verses: [] });
+  selectBook: (book) => {
+    if (get().currentBook?.id === book.id) return;
+    chaptersReqSeq++;
+    versesReqSeq++;
+    set({ currentBook: book, currentChapter: null, chapters: [], verses: [] });
   },
 
-  addHighlight: (highlight) =>
-    set((state) => ({ highlights: [...state.highlights, highlight] })),
+  selectChapter: (chapter) => {
+    versesReqSeq++;
+    set({ currentChapter: chapter, verses: [] });
+  },
 
-  removeHighlight: (bookId, chapter, verse) =>
-    set((state) => ({
-      highlights: state.highlights.filter(
-        (h) => !(h.book_id === bookId && h.chapter === chapter && h.verse === verse)
-      ),
-    })),
+  // Do NOT clear verseCache — keys already include translationId (`${translationId}:${chapterId}`).
+  setActiveTranslation: (translation) => {
+    versesReqSeq++;
+    set({ activeTranslation: translation, verses: [] });
+  },
 
   clearError: () => set({ error: null }),
 }));

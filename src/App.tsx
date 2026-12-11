@@ -1,24 +1,17 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { createHashRouter, RouterProvider, Navigate } from "react-router-dom";
 import { AppLayout } from "@components/shell/AppLayout";
-import { Search } from "@/pages/Search";
-import { Settings } from "@/pages/Settings";
-import { UILibrary } from "@/pages/UILibrary";
 import { Auth } from "@/pages/Auth";
 import { RouteError } from "@/pages/RouteError";
 import { ErrorBoundary } from "@components/primitives/ErrorBoundary";
 import { supabase } from "@/lib/supabase";
 
-function Launcher() {
-  const [destination, setDestination] = useState<string | null>(null);
+const Search = lazy(() => import("@/pages/Search").then((m) => ({ default: m.Search })));
+const Settings = lazy(() => import("@/pages/Settings").then((m) => ({ default: m.Settings })));
+const UILibrary = lazy(() => import("@/pages/UILibrary").then((m) => ({ default: m.UILibrary })));
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setDestination(session ? "/app" : "/auth");
-    });
-  }, []);
-
-  if (!destination) return (
+function RouteSpinner() {
+  return (
     <>
       <style>{`@keyframes _spin { to { transform: rotate(360deg); } }`}</style>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
@@ -26,21 +19,64 @@ function Launcher() {
       </div>
     </>
   );
+}
+
+function Launcher() {
+  const [destination, setDestination] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (active) setDestination(session ? "/app" : "/auth");
+      })
+      .catch(() => {
+        if (active) setDestination("/auth");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!destination) return <RouteSpinner />;
   return <Navigate to={destination} replace />;
 }
 
 const router = createHashRouter([
-  { path: "/ui-library", element: <UILibrary />, errorElement: <RouteError /> },
-  { path: "/auth",       element: <Auth />,       errorElement: <RouteError /> },
-  { path: "/",           element: <Launcher />,   errorElement: <RouteError /> },
+  {
+    path: "/ui-library",
+    element: (
+      <Suspense fallback={<RouteSpinner />}>
+        <UILibrary />
+      </Suspense>
+    ),
+    errorElement: <RouteError />,
+  },
+  { path: "/auth", element: <Auth />, errorElement: <RouteError /> },
+  { path: "/", element: <Launcher />, errorElement: <RouteError /> },
   {
     path: "/app",
     element: <AppLayout />,
     errorElement: <RouteError />,
     children: [
       { index: true, element: null },
-      { path: "search",   element: <Search /> },
-      { path: "settings", element: <Settings /> },
+      {
+        path: "search",
+        element: (
+          <Suspense fallback={<RouteSpinner />}>
+            <Search />
+          </Suspense>
+        ),
+      },
+      {
+        path: "settings",
+        element: (
+          <Suspense fallback={<RouteSpinner />}>
+            <Settings />
+          </Suspense>
+        ),
+      },
     ],
   },
 ]);

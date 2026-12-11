@@ -1,17 +1,8 @@
 import { Button } from "@components/primitives";
 import { Icon } from "@components/primitives/Icons";
-import { XMark, Bible, Notes as NotesIcon, Home } from "@Icons";
+import { XMark } from "@Icons";
 
 import { useTabsStore } from "@/stores/tabs.store";
-import type { TabType } from "@/types/tabs";
-
-const TAB_ICON: Record<TabType, typeof Bible> = {
-  "home":          Home,
-  "bible-library": Bible,
-  "reader":        Bible,
-  "notes-list":    NotesIcon,
-  "note":          NotesIcon,
-};
 
 // ── TabBar — user-opened tabs only ───────────────────────────────────────────
 

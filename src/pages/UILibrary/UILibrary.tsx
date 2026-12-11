@@ -28,11 +28,11 @@ import { Check, Search, Bible, Notes, Settings } from "@Icons";
 const ALL_ICONS = Object.entries(IconSet) as [string, IconComponent][];
 
 const MOCK_VERSES = [
-  { id: 1, number: 1, text: "In the beginning God created the heaven and the earth.", chapter_id: 1, book_id: 1 },
-  { id: 2, number: 2, text: "And the earth was without form, and void; and darkness was upon the face of the deep. And the Spirit of God moved upon the face of the waters.", chapter_id: 1, book_id: 1 },
-  { id: 3, number: 3, text: "And God said, Let there be light: and there was light.", chapter_id: 1, book_id: 1 },
-  { id: 4, number: 4, text: "And God saw the light, that it was good: and God divided the light from the darkness.", chapter_id: 1, book_id: 1 },
-  { id: 5, number: 5, text: "And God called the light Day, and the darkness he called Night. And the evening and the morning were the first day.", chapter_id: 1, book_id: 1 },
+  { id: 1, number: 1, text: "In the beginning God created the heaven and the earth.", chapter_id: 1, translation_id: 1 },
+  { id: 2, number: 2, text: "And the earth was without form, and void; and darkness was upon the face of the deep. And the Spirit of God moved upon the face of the waters.", chapter_id: 1, translation_id: 1 },
+  { id: 3, number: 3, text: "And God said, Let there be light: and there was light.", chapter_id: 1, translation_id: 1 },
+  { id: 4, number: 4, text: "And God saw the light, that it was good: and God divided the light from the darkness.", chapter_id: 1, translation_id: 1 },
+  { id: 5, number: 5, text: "And God called the light Day, and the darkness he called Night. And the evening and the morning were the first day.", chapter_id: 1, translation_id: 1 },
 ];
 
 export function UILibrary() {
@@ -41,7 +41,6 @@ export function UILibrary() {
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [toggleValue, setToggleValue] = useState("bible");
   const [cvSelected, setCvSelected] = useState<number | null>(3);
-  const [activeEmoji, setActiveEmoji] = useState<string>("");
 
   return (
     <div className="h-screen overflow-y-auto pb-24 space-y-10 bg-white text-text-primary">

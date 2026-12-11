@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShaderBackground } from "@components/primitives/ShaderBackground";
 import { Button } from "@components/primitives";
@@ -34,6 +34,23 @@ export function Auth() {
   const [resent, setResent] = useState(false);
 
   const inFlightRef = useRef(false);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  function schedule(fn: () => void, ms: number) {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+  }
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
 
   const goBack = () => {
     setError(null);
@@ -43,16 +60,26 @@ export function Auth() {
     if (step === "name") { setEmail(""); setOtp(["", "", "", "", "", ""]); setStep("welcome"); }
   };
 
-  async function sendOtp() {
-    if (inFlightRef.current) return;
-    if (!email.trim()) return;
+  async function sendOtp(advanceStep = true): Promise<boolean> {
+    if (inFlightRef.current) return false;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return false;
     inFlightRef.current = true;
     setIsLoading(true);
     setError(null);
     try {
-      const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
-      if (error) { setError(friendlyAuthError(error.message)); return; }
-      setTimeout(() => setStep("otp"), 500);
+      const { error: otpError } = await supabase.auth.signInWithOtp({ email: trimmedEmail });
+      if (otpError) {
+        setError(friendlyAuthError(otpError.message));
+        return false;
+      }
+      if (advanceStep) {
+        schedule(() => setStep("otp"), 500);
+      }
+      return true;
+    } catch {
+      setError("Connection error. Check your internet and try again.");
+      return false;
     } finally {
       inFlightRef.current = false;
       setIsLoading(false);
@@ -60,10 +87,10 @@ export function Auth() {
   }
 
   async function resendOtp() {
-    await sendOtp();
-    if (!error) {
+    const ok = await sendOtp(false);
+    if (ok) {
       setResent(true);
-      setTimeout(() => setResent(false), 3000);
+      schedule(() => setResent(false), 3000);
     }
   }
 
@@ -73,23 +100,34 @@ export function Auth() {
     setIsLoading(true);
     setError(null);
     try {
-      const { error, data } = await supabase.auth.verifyOtp({ email, token, type: "email" });
-      if (error) { setError(friendlyAuthError(error.message)); setOtp(["", "", "", "", "", ""]); return; }
+      const { error: verifyError, data } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token,
+        type: "email",
+      });
+      if (verifyError) {
+        setError(friendlyAuthError(verifyError.message));
+        setOtp(["", "", "", "", "", ""]);
+        return;
+      }
 
       if (data.user) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileErr } = await supabase
           .from("user_profiles")
           .select("id, full_name")
           .eq("id", data.user.id)
           .maybeSingle();
 
-        if (profile?.full_name) {
-          setTimeout(() => navigate("/app"), 400);
+        if (!profileErr && profile?.full_name) {
+          schedule(() => navigate("/app"), 400);
           return;
         }
       }
 
-      setTimeout(() => setStep("name"), 400);
+      schedule(() => setStep("name"), 400);
+    } catch {
+      setError("Connection error. Check your internet and try again.");
+      setOtp(["", "", "", "", "", ""]);
     } finally {
       inFlightRef.current = false;
       setIsLoading(false);
@@ -102,7 +140,8 @@ export function Auth() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         setError("Session expired. Please sign in again.");
         setEmail("");
@@ -110,10 +149,17 @@ export function Auth() {
         setStep("welcome");
         return;
       }
-      await supabase
+      const { error: upsertError } = await supabase
         .from("user_profiles")
         .upsert({ id: user.id, full_name: `${firstName} ${lastName}`.trim() });
-      setTimeout(() => navigate("/app"), 500);
+
+      if (upsertError) {
+        setError("Could not save your name. Please try again.");
+        return;
+      }
+      schedule(() => navigate("/app"), 500);
+    } catch {
+      setError("Connection error. Check your internet and try again.");
     } finally {
       inFlightRef.current = false;
       setIsLoading(false);
@@ -189,7 +235,7 @@ export function Auth() {
             {step === "email" && (
               <form
                 className="flex px-8 flex-col w-full gap-16"
-                onSubmit={(e) => { e.preventDefault(); sendOtp(); }}
+                onSubmit={(e) => { e.preventDefault(); void sendOtp(); }}
               >
                 <div className="absolute top-6 left-6">{backButton}</div>
 
@@ -238,7 +284,7 @@ export function Auth() {
                     style={{ maxWidth: 380 }}
                   >
                     Please enter the code sent to{" "}
-                    <span className="break-all underline">{email}</span>
+                    <span className="break-all underline">{email.trim()}</span>
                   </h1>
                 </div>
 
@@ -276,7 +322,7 @@ export function Auth() {
             {step === "name" && (
               <form
                 className="flex flex-col w-full gap-16"
-                onSubmit={(e) => { e.preventDefault(); saveName(); }}
+                onSubmit={(e) => { e.preventDefault(); void saveName(); }}
               >
                 <div className="absolute top-6 left-6">{backButton}</div>
 
