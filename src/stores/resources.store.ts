@@ -1,17 +1,126 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Resource, ResourceType, Commentary, CommentaryEntry, Lexicon, CrossReference } from "@/types";
+import type {
+  Resource,
+  ResourceType,
+  Commentary,
+  CommentaryEntry,
+  Lexicon,
+  CrossReference,
+} from "@/types";
 import {
   fetchResources,
   fetchCommentaries,
   fetchCommentaryForChapter,
   fetchLexiconEntry,
   searchLexicon,
+  tryFetchCrossRefsWithTextRpc,
 } from "@/lib/resources.service";
-import { fetchCrossReferencesForChapter, fetchChapters, fetchVerses } from "@/lib/bible.service";
+import {
+  fetchCrossReferencesForChapter,
+  fetchChaptersBatch,
+  fetchVersesBatch,
+} from "@/lib/bible.service";
+import { LRUCache } from "@/lib/cache";
 import { useBibleStore } from "@/stores/bible.store";
+import { toast } from "@/lib/toast";
 
-type ResourceTab = "commentary" | "concordance" | "compare";
+export type ResourceTab = "commentary" | "concordance" | "compare";
+
+interface CrossRefBundle {
+  refs: CrossReference[];
+  verseTexts: Record<string, string>;
+}
+
+// ── Bounded off-store LRU caches (non-reactive: no whole-dict cloning on write) ──
+const commentaryLRU = new LRUCache<string, CommentaryEntry[]>(200);
+const crossRefLRU = new LRUCache<string, CrossRefBundle>(150);
+
+// Monotonic request IDs prevent out-of-order responses from overwriting active UI state.
+let commentaryReqSeq = 0;
+let crossRefReqSeq = 0;
+let lexiconReqSeq = 0;
+
+function commentaryCacheKey(commentaryId: number | null, chapterId: number): string {
+  return `${commentaryId ?? "all"}:${chapterId}`;
+}
+
+function crossRefCacheKey(
+  translationId: number | undefined,
+  bookId: number,
+  chapterNum: number,
+): string {
+  return `${translationId ?? 0}:${bookId}:${chapterNum}`;
+}
+
+/**
+ * Pure cache-populating fetcher for cross-references + target verse texts.
+ * Uses server-joined RPC when available, otherwise performs 3 batched queries
+ * (cross_references + chapters batch + verses batch) instead of 60+ N+1 HTTP calls.
+ */
+async function fetchCrossRefBundle(
+  bookId: number,
+  chapterNum: number,
+  translationId: number | undefined,
+): Promise<CrossRefBundle> {
+  const key = crossRefCacheKey(translationId, bookId, chapterNum);
+  const cached = crossRefLRU.get(key);
+  if (cached) return cached;
+
+  // 1. Prefer single server-joined RPC if deployed on Supabase
+  if (translationId) {
+    const rpcRows = await tryFetchCrossRefsWithTextRpc(bookId, chapterNum, translationId);
+    if (rpcRows) {
+      const refs: CrossReference[] = [];
+      const verseTexts: Record<string, string> = {};
+      for (const row of rpcRows) {
+        const { target_verse_text, ...ref } = row;
+        refs.push(ref);
+        if (target_verse_text) {
+          verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start}`] = target_verse_text;
+        }
+      }
+      const bundle = { refs, verseTexts };
+      crossRefLRU.set(key, bundle);
+      return bundle;
+    }
+  }
+
+  // 2. Fallback: 1 cross-refs query + 1 batched chapters query + batched verses query
+  const refs = await fetchCrossReferencesForChapter(bookId, chapterNum);
+  const verseTexts: Record<string, string> = {};
+
+  if (translationId && refs.length > 0) {
+    const targetBookIds = [...new Set(refs.map((r) => r.to_book_id))];
+    const chaptersByBook = await fetchChaptersBatch(targetBookIds);
+
+    const targetChapterMap = new Map<number, { bookId: number; chapterNum: number }>();
+    for (const ref of refs) {
+      const chaps = chaptersByBook.get(ref.to_book_id);
+      const ch = chaps?.find((c) => c.number === ref.to_chapter);
+      if (ch) {
+        targetChapterMap.set(ch.id, { bookId: ref.to_book_id, chapterNum: ref.to_chapter });
+      }
+    }
+
+    if (targetChapterMap.size > 0) {
+      const versesByChapter = await fetchVersesBatch(
+        [...targetChapterMap.keys()],
+        translationId,
+      );
+      for (const [chId, meta] of targetChapterMap) {
+        const verses = versesByChapter.get(chId) ?? [];
+        for (const v of verses) {
+          verseTexts[`${meta.bookId}:${meta.chapterNum}:${v.number}`] = v.text;
+        }
+      }
+    }
+  }
+
+  const bundle = { refs, verseTexts };
+  crossRefLRU.set(key, bundle);
+  return bundle;
+}
 
 interface ResourcesStore {
   // State
@@ -21,8 +130,6 @@ interface ResourcesStore {
   activeChapterId: number | null;
   commentaryEntries: CommentaryEntry[];
   isLoadingCommentary: boolean;
-  /** Per-chapter cache keyed by chapterId — enables instant display on re-visit */
-  commentaryCache: Record<number, CommentaryEntry[]>;
   isLoadingLexicon: boolean;
   lexiconEntry: Lexicon | null;
   lexiconResults: Lexicon[];
@@ -36,9 +143,9 @@ interface ResourcesStore {
   isLoadingResources: boolean;
   error: string | null;
 
-  /** IDs of translations the user has downloaded locally */
+  /** IDs of translations marked for local storage */
   localTranslationIds: number[];
-  /** IDs of other resources (commentaries, lexicons…) downloaded locally */
+  /** IDs of other resources (commentaries, lexicons…) marked for local storage */
   localResourceIds: number[];
 
   // Actions
@@ -55,7 +162,6 @@ interface ResourcesStore {
   crossRefs: CrossReference[];
   crossRefVerseTexts: Record<string, string>;
   isLoadingCrossRefs: boolean;
-  crossRefCache: Record<string, { refs: CrossReference[]; verseTexts: Record<string, string> }>;
   loadCrossRefsForChapter: (bookId: number, chapterNum: number) => Promise<void>;
   prefetchCrossRefsForChapter: (bookId: number, chapterNum: number) => void;
 
@@ -71,222 +177,245 @@ interface ResourcesStore {
 export const useResourcesStore = create<ResourcesStore>()(
   persist(
     (set, get) => ({
-  resources: [],
-  commentaries: [],
-  activeCommentaryId: null,
-  activeChapterId: null,
-  commentaryCache: {},
-  commentaryEntries: [],
-  isLoadingCommentary: false,
-  isLoadingLexicon: false,
-  lexiconEntry: null,
-  lexiconResults: [],
-  activeTab: "commentary",
-  activeCommentaryVerseRanges: [],
-  setActiveCommentaryVerseRanges: (ranges) => set({ activeCommentaryVerseRanges: ranges }),
-  compareTranslationId: null,
-  setCompareTranslationId: (id) => set({ compareTranslationId: id }),
-  isLoading: false,
-  isLoadingResources: false,
-  error: null,
-  localTranslationIds: [],
-  localResourceIds: [],
-  crossRefs: [],
-  crossRefVerseTexts: {},
-  isLoadingCrossRefs: false,
-  crossRefCache: {},
+      resources: [],
+      commentaries: [],
+      activeCommentaryId: null,
+      activeChapterId: null,
+      commentaryEntries: [],
+      isLoadingCommentary: false,
+      isLoadingLexicon: false,
+      lexiconEntry: null,
+      lexiconResults: [],
+      activeTab: "commentary",
+      activeCommentaryVerseRanges: [],
+      setActiveCommentaryVerseRanges: (ranges) => set({ activeCommentaryVerseRanges: ranges }),
+      compareTranslationId: null,
+      setCompareTranslationId: (id) => set({ compareTranslationId: id }),
+      isLoading: false,
+      isLoadingResources: false,
+      error: null,
+      localTranslationIds: [],
+      localResourceIds: [],
+      crossRefs: [],
+      crossRefVerseTexts: {},
+      isLoadingCrossRefs: false,
 
-  loadResources: async (type?: ResourceType) => {
-    set({ isLoadingResources: true, error: null });
-    try {
-      const resources = await fetchResources(type);
-      set({ resources, isLoadingResources: false });
-    } catch (err) {
-      set({ error: (err as Error).message, isLoadingResources: false });
-    }
-  },
+      loadResources: async (type?: ResourceType) => {
+        if (get().isLoadingResources) return;
+        set({ isLoadingResources: true, error: null });
+        try {
+          const resources = await fetchResources(type);
+          set({ resources, isLoadingResources: false });
+        } catch (err) {
+          set({ error: (err as Error).message, isLoadingResources: false });
+        }
+      },
 
-  loadCommentaries: async () => {
-    try {
-      const commentaries = await fetchCommentaries();
-      const activeCommentaryId = commentaries[0]?.id ?? null;
-      set({ commentaries, activeCommentaryId });
-    } catch (err) {
-      set({ error: (err as Error).message });
-    }
-  },
+      loadCommentaries: async () => {
+        try {
+          const commentaries = await fetchCommentaries();
+          const current = get().activeCommentaryId;
+          const activeCommentaryId = current ?? commentaries[0]?.id ?? null;
+          set({ commentaries, activeCommentaryId });
+        } catch (err) {
+          set({ error: (err as Error).message });
+        }
+      },
 
-  loadCommentaryForChapter: async (chapterId: number) => {
-    set({ activeChapterId: chapterId });
+      loadCommentaryForChapter: async (chapterId: number) => {
+        const reqId = ++commentaryReqSeq;
+        set({ activeChapterId: chapterId });
 
-    // Ensure commentaries are loaded before proceeding
-    let { activeCommentaryId, commentaries } = get();
-    if (!commentaries.length) {
-      try {
-        const fetched = await fetchCommentaries();
-        activeCommentaryId = fetched[0]?.id ?? null;
-        set({ commentaries: fetched, activeCommentaryId });
-      } catch { /* non-fatal — proceed without commentary */ }
-    }
-
-    const { commentaryCache } = get();
-
-    // Serve from cache immediately — no spinner, no blank state
-    const cached = commentaryCache[chapterId];
-    if (cached) {
-      set({ commentaryEntries: cached, isLoadingCommentary: false });
-      return;
-    }
-
-    // No cache yet — show loading indicator while keeping previous entries visible
-    set({ isLoadingCommentary: true, error: null });
-    try {
-      const entries = await fetchCommentaryForChapter(
-        chapterId,
-        activeCommentaryId ?? undefined,
-      );
-      set(state => ({
-        commentaryEntries: entries,
-        // Only cache non-empty results — empty may be a transient failure or filter mismatch
-        commentaryCache: entries.length > 0
-          ? { ...state.commentaryCache, [chapterId]: entries }
-          : state.commentaryCache,
-        isLoadingCommentary: false,
-      }));
-    } catch (err) {
-      console.error("[resources] commentary load failed:", err);
-      set({ error: (err as Error).message, isLoadingCommentary: false });
-    }
-  },
-
-  // Silent background prefetch — fills the cache without touching isLoadingCommentary
-  prefetchCommentaryForChapter: async (chapterId: number) => {
-    let { activeCommentaryId, commentaries, commentaryCache } = get();
-    if (commentaryCache[chapterId]) return;
-    if (!commentaries.length) {
-      try {
-        const fetched = await fetchCommentaries();
-        activeCommentaryId = fetched[0]?.id ?? null;
-        set({ commentaries: fetched, activeCommentaryId });
-      } catch { return; }
-    }
-    fetchCommentaryForChapter(chapterId, activeCommentaryId ?? undefined)
-      .then(entries => {
-        set(state => ({
-          commentaryCache: { ...state.commentaryCache, [chapterId]: entries },
-        }));
-      })
-      .catch(() => { /* silent — prefetch failures are non-critical */ });
-  },
-
-  setActiveCommentary: (commentaryId) => {
-    // Clear cache so new commentary loads fresh data, then reload current chapter
-    set({ activeCommentaryId: commentaryId, commentaryEntries: [], commentaryCache: {} });
-    const { activeChapterId, loadCommentaryForChapter } = get();
-    if (activeChapterId != null) loadCommentaryForChapter(activeChapterId);
-  },
-
-  lookupLexicon: async (strongsNumber: string) => {
-    set({ isLoadingLexicon: true, lexiconEntry: null });
-    try {
-      const entry = await fetchLexiconEntry(strongsNumber);
-      set({ lexiconEntry: entry, isLoadingLexicon: false });
-    } catch (err) {
-      set({ error: (err as Error).message, isLoadingLexicon: false });
-    }
-  },
-
-  searchLexicon: async (query: string, language?: "hebrew" | "greek") => {
-    set({ isLoadingLexicon: true });
-    try {
-      const results = await searchLexicon(query, language);
-      set({ lexiconResults: results, isLoadingLexicon: false });
-    } catch (err) {
-      set({ error: (err as Error).message, isLoadingLexicon: false });
-    }
-  },
-
-  loadCrossRefsForChapter: async (bookId: number, chapterNum: number) => {
-    const cacheKey = `${bookId}:${chapterNum}`;
-    const cached = get().crossRefCache[cacheKey];
-    if (cached) {
-      set({ crossRefs: cached.refs, crossRefVerseTexts: cached.verseTexts });
-      return;
-    }
-    set({ isLoadingCrossRefs: true });
-    try {
-      const refs = await fetchCrossReferencesForChapter(bookId, chapterNum);
-      const translationId = useBibleStore.getState().activeTranslation?.id;
-      const verseTexts: Record<string, string> = {};
-      if (translationId && refs.length) {
-        const targets = [...new Map(refs.map(r => [`${r.to_book_id}:${r.to_chapter}`, r])).values()];
-        await Promise.all(targets.map(async ref => {
+        // Ensure commentaries metadata is loaded before querying entries
+        const { commentaries } = get();
+        let activeCommentaryId = get().activeCommentaryId;
+        if (!commentaries.length) {
           try {
-            const chaps = await fetchChapters(ref.to_book_id);
-            const ch = chaps.find(c => c.number === ref.to_chapter);
-            if (!ch) return;
-            const verses = await fetchVerses(ch.id, translationId);
-            verses.forEach(v => {
-              verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${v.number}`] = v.text;
-            });
-          } catch { /* best-effort per target */ }
+            const fetched = await fetchCommentaries();
+            if (reqId !== commentaryReqSeq) return;
+            activeCommentaryId = get().activeCommentaryId ?? fetched[0]?.id ?? null;
+            set({ commentaries: fetched, activeCommentaryId });
+          } catch {
+            /* non-fatal — proceed without commentary */
+          }
+        }
+
+        const key = commentaryCacheKey(activeCommentaryId, chapterId);
+        const cached = commentaryLRU.get(key);
+        if (cached) {
+          if (reqId !== commentaryReqSeq) return;
+          set({ commentaryEntries: cached, isLoadingCommentary: false, error: null });
+          return;
+        }
+
+        set({ isLoadingCommentary: true, error: null });
+        try {
+          const entries = await fetchCommentaryForChapter(
+            chapterId,
+            activeCommentaryId ?? undefined,
+          );
+          if (entries.length > 0) {
+            commentaryLRU.set(key, entries);
+          }
+          if (reqId !== commentaryReqSeq) return;
+          set({ commentaryEntries: entries, isLoadingCommentary: false });
+        } catch (err) {
+          console.error("[resources] commentary load failed:", err);
+          if (reqId !== commentaryReqSeq) return;
+          set({ error: (err as Error).message, isLoadingCommentary: false });
+        }
+      },
+
+      // Silent background prefetch — populates LRU cache ONLY, never mutates live UI state
+      prefetchCommentaryForChapter: (chapterId: number) => {
+        void (async () => {
+          const { commentaries } = get();
+          let activeCommentaryId = get().activeCommentaryId;
+          if (!commentaries.length) {
+            try {
+              const fetched = await fetchCommentaries();
+              activeCommentaryId = get().activeCommentaryId ?? fetched[0]?.id ?? null;
+              set({ commentaries: fetched, activeCommentaryId });
+            } catch {
+              return;
+            }
+          }
+          const targetCommentaryId = activeCommentaryId;
+          const key = commentaryCacheKey(targetCommentaryId, chapterId);
+          if (commentaryLRU.has(key)) return;
+
+          try {
+            const entries = await fetchCommentaryForChapter(
+              chapterId,
+              targetCommentaryId ?? undefined,
+            );
+            // Only cache non-empty results so transient empty responses can retry
+            if (entries.length > 0) {
+              commentaryLRU.set(key, entries);
+            }
+          } catch {
+            /* silent — prefetch failures are non-critical */
+          }
+        })();
+      },
+
+      setActiveCommentary: (commentaryId) => {
+        set({ activeCommentaryId: commentaryId, commentaryEntries: [] });
+        const { activeChapterId, loadCommentaryForChapter } = get();
+        if (activeChapterId != null) {
+          void loadCommentaryForChapter(activeChapterId);
+        }
+      },
+
+      lookupLexicon: async (strongsNumber: string) => {
+        const reqId = ++lexiconReqSeq;
+        set({ isLoadingLexicon: true, lexiconEntry: null });
+        try {
+          const entry = await fetchLexiconEntry(strongsNumber);
+          if (reqId !== lexiconReqSeq) return;
+          set({ lexiconEntry: entry, isLoadingLexicon: false });
+        } catch (err) {
+          if (reqId !== lexiconReqSeq) return;
+          set({ error: (err as Error).message, isLoadingLexicon: false });
+        }
+      },
+
+      searchLexicon: async (query: string, language?: "hebrew" | "greek") => {
+        const reqId = ++lexiconReqSeq;
+        set({ isLoadingLexicon: true });
+        try {
+          const results = await searchLexicon(query, language);
+          if (reqId !== lexiconReqSeq) return;
+          set({ lexiconResults: results, isLoadingLexicon: false });
+        } catch (err) {
+          if (reqId !== lexiconReqSeq) return;
+          set({ error: (err as Error).message, isLoadingLexicon: false });
+        }
+      },
+
+      loadCrossRefsForChapter: async (bookId: number, chapterNum: number) => {
+        const reqId = ++crossRefReqSeq;
+        const translationId = useBibleStore.getState().activeTranslation?.id;
+        const key = crossRefCacheKey(translationId, bookId, chapterNum);
+
+        const cached = crossRefLRU.get(key);
+        if (cached) {
+          set({
+            crossRefs: cached.refs,
+            crossRefVerseTexts: cached.verseTexts,
+            isLoadingCrossRefs: false,
+            error: null,
+          });
+          return;
+        }
+
+        set({ isLoadingCrossRefs: true, error: null });
+        try {
+          const bundle = await fetchCrossRefBundle(bookId, chapterNum, translationId);
+          if (reqId !== crossRefReqSeq) return;
+          set({
+            crossRefs: bundle.refs,
+            crossRefVerseTexts: bundle.verseTexts,
+            isLoadingCrossRefs: false,
+          });
+        } catch (err) {
+          if (reqId !== crossRefReqSeq) return;
+          set({ isLoadingCrossRefs: false, error: (err as Error).message });
+        }
+      },
+
+      // Cache-only prefetch — never mutates active crossRefs / isLoadingCrossRefs
+      prefetchCrossRefsForChapter: (bookId: number, chapterNum: number) => {
+        const translationId = useBibleStore.getState().activeTranslation?.id;
+        const key = crossRefCacheKey(translationId, bookId, chapterNum);
+        if (crossRefLRU.has(key)) return;
+        fetchCrossRefBundle(bookId, chapterNum, translationId).catch(() => {
+          /* silent — prefetch failures are non-critical */
+        });
+      },
+
+      setActiveTab: (tab) => set({ activeTab: tab }),
+      clearError: () => set({ error: null }),
+
+      isTranslationLocal: (id) => get().localTranslationIds.includes(id),
+      downloadTranslation: (id) => {
+        const translations = useBibleStore.getState().translations;
+        const name = translations.find((t) => t.id === id)?.abbreviation ?? "Translation";
+        set((state) => ({
+          localTranslationIds: state.localTranslationIds.includes(id)
+            ? state.localTranslationIds
+            : [...state.localTranslationIds, id],
         }));
-      }
-      set(state => ({
-        crossRefs: refs,
-        crossRefVerseTexts: verseTexts,
-        isLoadingCrossRefs: false,
-        crossRefCache: { ...state.crossRefCache, [cacheKey]: { refs, verseTexts } },
-      }));
-    } catch (err) {
-      set({ isLoadingCrossRefs: false, error: (err as Error).message });
-    }
-  },
+        toast.success(`${name} saved for offline queue`);
+      },
+      removeTranslation: (id) => {
+        const translations = useBibleStore.getState().translations;
+        const name = translations.find((t) => t.id === id)?.abbreviation ?? "Translation";
+        set((state) => ({
+          localTranslationIds: state.localTranslationIds.filter((i) => i !== id),
+        }));
+        toast.info(`${name} removed from device`);
+      },
 
-  prefetchCrossRefsForChapter: (bookId: number, chapterNum: number) => {
-    const cacheKey = `${bookId}:${chapterNum}`;
-    if (get().crossRefCache[cacheKey]) return;
-    get().loadCrossRefsForChapter(bookId, chapterNum).catch(() => {});
-  },
-
-  setActiveTab: (tab) => set({ activeTab: tab }),
-  clearError: () => set({ error: null }),
-
-  isTranslationLocal: (id) => get().localTranslationIds.includes(id),
-  downloadTranslation: (id) => {
-    const { translations } = get();
-    const name = translations.find(t => t.id === id)?.abbreviation ?? "Translation";
-    set(state => ({
-      localTranslationIds: state.localTranslationIds.includes(id)
-        ? state.localTranslationIds
-        : [...state.localTranslationIds, id],
-    }));
-    import("@/lib/toast").then(({ toast }) => toast.success(`${name} available offline`));
-  },
-  removeTranslation: (id) => {
-    const { translations } = get();
-    const name = translations.find(t => t.id === id)?.abbreviation ?? "Translation";
-    set(state => ({ localTranslationIds: state.localTranslationIds.filter(i => i !== id) }));
-    import("@/lib/toast").then(({ toast }) => toast.info(`${name} removed from device`));
-  },
-
-  isResourceLocal: (id) => get().localResourceIds.includes(id),
-  downloadResource: (id) => {
-    const { resources } = get();
-    const name = resources.find(r => r.id === id)?.name ?? "Resource";
-    set(state => ({
-      localResourceIds: state.localResourceIds.includes(id)
-        ? state.localResourceIds
-        : [...state.localResourceIds, id],
-    }));
-    import("@/lib/toast").then(({ toast }) => toast.success(`${name} available offline`));
-  },
-  removeResource: (id) => {
-    const { resources } = get();
-    const name = resources.find(r => r.id === id)?.name ?? "Resource";
-    set(state => ({ localResourceIds: state.localResourceIds.filter(i => i !== id) }));
-    import("@/lib/toast").then(({ toast }) => toast.info(`${name} removed from device`));
-  },
+      isResourceLocal: (id) => get().localResourceIds.includes(id),
+      downloadResource: (id) => {
+        const { resources } = get();
+        const name = resources.find((r) => r.id === id)?.name ?? "Resource";
+        set((state) => ({
+          localResourceIds: state.localResourceIds.includes(id)
+            ? state.localResourceIds
+            : [...state.localResourceIds, id],
+        }));
+        toast.success(`${name} saved for offline queue`);
+      },
+      removeResource: (id) => {
+        const { resources } = get();
+        const name = resources.find((r) => r.id === id)?.name ?? "Resource";
+        set((state) => ({
+          localResourceIds: state.localResourceIds.filter((i) => i !== id),
+        }));
+        toast.info(`${name} removed from device`);
+      },
     }),
     {
       name: "berrie-resources",

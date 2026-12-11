@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { VerseBlock } from "./VerseBlock";
 import { TextSelectionToolbar } from "./TextSelectionToolbar";
 import { EmptyState } from "@components/primitives";
 import { Bible } from "@Icons";
-import { useAnnotationStore, verseKey, chapterKey } from "@/stores/annotation.store";
+import { useAnnotationStore, chapterKey } from "@/stores/annotation.store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toWords } from "@/lib/toWords";
 import { toast } from "@/lib/toast";
 import type { HighlightColor } from "./TextSelectionToolbar";
 import type { TextHighlight } from "./VerseBlock";
-import type { StoredHighlight } from "@/stores/annotation.store";
+import type { StoredHighlight, StoredNote } from "@/stores/annotation.store";
 import type { Verse } from "@/types";
 
 export interface ChapterBlockProps {
@@ -28,6 +28,10 @@ export interface ChapterBlockProps {
 
 type SelectionRange = { verseNumber: number; start: number; end: number };
 
+const EMPTY_STORED_HIGHLIGHTS: StoredHighlight[] = [];
+const EMPTY_CHAPTER_NOTES: Record<number, StoredNote[]> = {};
+const EMPTY_TEXT_HIGHLIGHTS: TextHighlight[] = [];
+
 function getAbsoluteOffset(container: Node, node: Node, offset: number): number {
   let total = 0;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
@@ -40,24 +44,29 @@ function getAbsoluteOffset(container: Node, node: Node, offset: number): number 
   return total + offset;
 }
 
-// Projects chapter-level cross-verse highlights down to per-verse {start,end} slices
-function sliceHighlightsForVerse(
-  chapterHighlights: StoredHighlight[],
-  verseNum: number,
-  verseTextLength: number,
-): TextHighlight[] {
-  return chapterHighlights
-    .filter(h => h.fromVerse <= verseNum && h.toVerse >= verseNum)
-    .map(h => ({
-      start: h.fromVerse === verseNum ? h.fromOffset : 0,
-      end:   h.toVerse   === verseNum ? h.toOffset   : verseTextLength,
-      color: h.color,
-    }))
-    .filter(h => h.start < h.end);
-}
+export const ChapterBlock = memo(function ChapterBlock({
+  bookId,
+  chapterNumber,
+  verses,
+  isLoading,
+  isEmpty,
+  searchQuery,
+  searchMatch,
+  commentaryVerseRanges,
+  dimText,
+}: ChapterBlockProps) {
+  const chKey = chapterKey(bookId, chapterNumber);
 
-export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty, searchQuery, searchMatch, commentaryVerseRanges, dimText }: ChapterBlockProps) {
-  const { highlights, notes, addHighlight, removeHighlight, addNote } = useAnnotationStore();
+  // Granular per-chapter selectors — editing highlights/notes in Chapter 1 never re-renders Chapters 2–150
+  const chapterHighlights = useAnnotationStore(
+    (s) => s.highlights[chKey] ?? EMPTY_STORED_HIGHLIGHTS,
+  );
+  const chapterNotes = useAnnotationStore(
+    (s) => s.notesByChapter[chKey] ?? EMPTY_CHAPTER_NOTES,
+  );
+  const addHighlight = useAnnotationStore((s) => s.addHighlight);
+  const removeHighlight = useAnnotationStore((s) => s.removeHighlight);
+  const addNote = useAnnotationStore((s) => s.addNote);
   const { user } = useCurrentUser();
 
   function requireAuth(action: () => void) {
@@ -66,8 +75,6 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
       action: { label: "Sign in", onClick: () => { window.location.hash = "/auth"; } },
     });
   }
-
-  const chapterHighlights = highlights[chapterKey(bookId, chapterNumber)] ?? [];
 
   const verseTextRefs = useRef<Map<number, HTMLSpanElement>>(new Map());
   const skipNextMouseUp = useRef(false);
@@ -78,82 +85,157 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
     text: string;
   } | null>(null);
 
-  useEffect(() => {
-    function handleMouseUp() {
-      console.log("[toolbar] mouseup fired, skipNext:", skipNextMouseUp.current);
-      if (skipNextMouseUp.current) {
-        skipNextMouseUp.current = false;
-        return;
-      }
-
-      const sel = window.getSelection();
-      console.log("[toolbar] sel:", sel?.toString(), "collapsed:", sel?.isCollapsed);
-      if (!sel || sel.isCollapsed) return;
-
-      const range = sel.getRangeAt(0);
-      const selectedRanges: SelectionRange[] = [];
-
-      const sortedEntries = [...verseTextRefs.current.entries()].sort((a, b) => a[0] - b[0]);
-      console.log("[toolbar] verseTextRefs size:", verseTextRefs.current.size, "selectedRanges after loop:", selectedRanges.length);
-
-      for (const [verseNum, textEl] of sortedEntries) {
-        if (!textEl || !range.intersectsNode(textEl)) continue;
-
-        const startInVerse = textEl.contains(range.startContainer);
-        const endInVerse = textEl.contains(range.endContainer);
-
-        let start: number;
-        let end: number;
-
-        if (startInVerse && endInVerse) {
-          start = getAbsoluteOffset(textEl, range.startContainer, range.startOffset);
-          end = getAbsoluteOffset(textEl, range.endContainer, range.endOffset);
-        } else if (startInVerse) {
-          start = getAbsoluteOffset(textEl, range.startContainer, range.startOffset);
-          end = textEl.textContent?.length ?? 0;
-        } else if (endInVerse) {
-          start = 0;
-          end = getAbsoluteOffset(textEl, range.endContainer, range.endOffset);
-        } else {
-          start = 0;
-          end = textEl.textContent?.length ?? 0;
-        }
-
-        if (start < end) selectedRanges.push({ verseNumber: verseNum, start, end });
-      }
-
-      if (!selectedRanges.length) return;
-
-      const rect = range.getBoundingClientRect();
-      console.log("[toolbar] rect:", { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width });
-      setActiveSelection({ ranges: selectedRanges, rect: { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width }, text: sel.toString() });
+  // Scoped container mouseup listener (replaces N global document listeners + debug console.logs)
+  const handleMouseUp = useCallback(() => {
+    if (skipNextMouseUp.current) {
+      skipNextMouseUp.current = false;
+      return;
     }
 
-    document.addEventListener("mouseup", handleMouseUp);
-    return () => document.removeEventListener("mouseup", handleMouseUp);
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    const selectedRanges: SelectionRange[] = [];
+    const sortedEntries = [...verseTextRefs.current.entries()].sort((a, b) => a[0] - b[0]);
+
+    for (const [verseNum, textEl] of sortedEntries) {
+      if (!textEl || !range.intersectsNode(textEl)) continue;
+
+      const startInVerse = textEl.contains(range.startContainer);
+      const endInVerse = textEl.contains(range.endContainer);
+
+      let start: number;
+      let end: number;
+
+      if (startInVerse && endInVerse) {
+        start = getAbsoluteOffset(textEl, range.startContainer, range.startOffset);
+        end = getAbsoluteOffset(textEl, range.endContainer, range.endOffset);
+      } else if (startInVerse) {
+        start = getAbsoluteOffset(textEl, range.startContainer, range.startOffset);
+        end = textEl.textContent?.length ?? 0;
+      } else if (endInVerse) {
+        start = 0;
+        end = getAbsoluteOffset(textEl, range.endContainer, range.endOffset);
+      } else {
+        start = 0;
+        end = textEl.textContent?.length ?? 0;
+      }
+
+      if (start < end) selectedRanges.push({ verseNumber: verseNum, start, end });
+    }
+
+    if (!selectedRanges.length) return;
+
+    const rect = range.getBoundingClientRect();
+    setActiveSelection({
+      ranges: selectedRanges,
+      rect: { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width },
+      text: sel.toString(),
+    });
   }, []);
+
+  const handleRegisterVerseRef = useCallback((verseNumber: number, el: HTMLSpanElement | null) => {
+    if (el) verseTextRefs.current.set(verseNumber, el);
+    else verseTextRefs.current.delete(verseNumber);
+  }, []);
+
+  // Precompute per-verse highlight arrays once per chapter/highlight update so VerseBlock memo holds
+  const highlightsByVerse = useMemo(() => {
+    const map = new Map<number, TextHighlight[]>();
+    if (!chapterHighlights.length || !verses.length) return map;
+
+    for (const v of verses) {
+      const slices: TextHighlight[] = [];
+      for (const h of chapterHighlights) {
+        if (h.fromVerse <= v.number && h.toVerse >= v.number) {
+          const start = h.fromVerse === v.number ? h.fromOffset : 0;
+          const end = h.toVerse === v.number ? h.toOffset : v.text.length;
+          if (start < end) slices.push({ start, end, color: h.color });
+        }
+      }
+      if (slices.length > 0) map.set(v.number, slices);
+    }
+    return map;
+  }, [chapterHighlights, verses]);
+
+  const versesByNumber = useMemo(() => {
+    const map = new Map<number, Verse>();
+    for (const v of verses) map.set(v.number, v);
+    return map;
+  }, [verses]);
+
+  const commentaryVerseSet = useMemo(() => {
+    if (!commentaryVerseRanges?.length) return null;
+    const set = new Set<number>();
+    for (const r of commentaryVerseRanges) {
+      for (let n = r.from; n <= r.to; n++) set.add(n);
+    }
+    return set;
+  }, [commentaryVerseRanges]);
+
+  const handleHighlightClick = useCallback(
+    (start: number, end: number, color: HighlightColor, rect: DOMRect, verseNumber: number) => {
+      const hl = chapterHighlights.find(
+        (h) =>
+          h.color === color &&
+          h.fromVerse <= verseNumber &&
+          h.toVerse >= verseNumber &&
+          (h.fromVerse < verseNumber || h.fromOffset <= start) &&
+          (h.toVerse > verseNumber || h.toOffset >= end),
+      );
+      if (!hl) return;
+
+      const ranges: SelectionRange[] = [];
+      for (let n = hl.fromVerse; n <= hl.toVerse; n++) {
+        const verse = versesByNumber.get(n);
+        if (!verse) continue;
+        ranges.push({
+          verseNumber: n,
+          start: n === hl.fromVerse ? hl.fromOffset : 0,
+          end: n === hl.toVerse ? hl.toOffset : verse.text.length,
+        });
+      }
+
+      const text = ranges
+        .map((r) => versesByNumber.get(r.verseNumber)?.text.slice(r.start, r.end) ?? "")
+        .join(" ");
+
+      setActiveSelection({
+        ranges,
+        rect: { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width },
+        text,
+      });
+    },
+    [chapterHighlights, versesByNumber],
+  );
 
   function dismiss() {
     setActiveSelection(null);
     window.getSelection()?.removeAllRanges();
   }
 
-  // Determine if the current selection sits entirely within a single existing highlight
   const overlappingColor: HighlightColor | null = activeSelection
     ? (() => {
         if (!activeSelection.ranges.length) return null;
         const first = activeSelection.ranges[0];
         const last = activeSelection.ranges[activeSelection.ranges.length - 1];
-        const hl = chapterHighlights.find(h =>
-          h.fromVerse <= first.verseNumber && h.fromOffset <= first.start &&
-          h.toVerse >= last.verseNumber && h.toOffset >= last.end
+        const hl = chapterHighlights.find(
+          (h) =>
+            h.fromVerse <= first.verseNumber &&
+            h.fromOffset <= first.start &&
+            h.toVerse >= last.verseNumber &&
+            h.toOffset >= last.end,
         );
         return hl?.color ?? null;
       })()
     : null;
 
   return (
-    <div className={`flex flex-col items-start w-full ${isLoading ? " h-full min-h-225" : ""}`}>
+    <div
+      onMouseUp={handleMouseUp}
+      className={`flex flex-col items-start w-full ${isLoading ? " h-full min-h-225" : ""}`}
+    >
       <span className="text-2xl w-full border-b border-border-gray-1 uppercase font-semibold py-4 mb-8 leading-tight">
         Chapter {toWords(chapterNumber)}
       </span>
@@ -177,19 +259,20 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
                 />
               </div>
             )
-          : verses.map(v => {
-              const vKey = verseKey(bookId, chapterNumber, v.number);
+          : verses.map((v) => {
+              const isCommentaryHighlighted = commentaryVerseSet?.has(v.number) ?? false;
+              const vSearchRange =
+                searchMatch?.verse === v.number
+                  ? { start: searchMatch.start, end: searchMatch.end }
+                  : undefined;
+
               return (
                 <div
                   key={v.id}
                   data-chapter={chapterNumber}
                   data-verse={v.number}
                   style={{
-                    backgroundColor: commentaryVerseRanges?.length
-                      ? commentaryVerseRanges.some(r => v.number >= r.from && v.number <= r.to)
-                        ? "#fef999"
-                        : undefined
-                      : undefined,
+                    backgroundColor: isCommentaryHighlighted ? "#fef999" : undefined,
                     borderRadius: "6px",
                     transition: "background-color 0.3s ease",
                   }}
@@ -198,46 +281,12 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
                     number={v.number}
                     text={v.text}
                     dimText={dimText}
-                    highlights={sliceHighlightsForVerse(chapterHighlights, v.number, v.text.length)}
-                    hasNote={(notes[vKey]?.length ?? 0) > 0}
+                    highlights={highlightsByVerse.get(v.number) ?? EMPTY_TEXT_HIGHLIGHTS}
+                    hasNote={(chapterNotes[v.number]?.length ?? 0) > 0}
                     searchQuery={searchQuery}
-                    searchRange={searchMatch?.verse === v.number ? { start: searchMatch.start, end: searchMatch.end } : undefined}
-                    onRegisterTextRef={el => {
-                      if (el) verseTextRefs.current.set(v.number, el);
-                      else verseTextRefs.current.delete(v.number);
-                    }}
-                    onHighlightClick={(start, end, color, rect) => {
-                      // Find the cross-verse highlight that covers this click point
-                      const hl = chapterHighlights.find(h =>
-                        h.color === color &&
-                        h.fromVerse <= v.number && h.toVerse >= v.number &&
-                        (h.fromVerse < v.number || h.fromOffset <= start) &&
-                        (h.toVerse   > v.number || h.toOffset   >= end)
-                      );
-                      if (!hl) return;
-
-                      // Reconstruct the full multi-verse selection from the stored highlight
-                      const ranges: SelectionRange[] = [];
-                      for (let n = hl.fromVerse; n <= hl.toVerse; n++) {
-                        const verse = verses.find(vv => vv.number === n);
-                        if (!verse) continue;
-                        ranges.push({
-                          verseNumber: n,
-                          start: n === hl.fromVerse ? hl.fromOffset : 0,
-                          end:   n === hl.toVerse   ? hl.toOffset   : verse.text.length,
-                        });
-                      }
-
-                      const text = ranges
-                        .map(r => verses.find(vv => vv.number === r.verseNumber)?.text.slice(r.start, r.end) ?? "")
-                        .join(" ");
-
-                      setActiveSelection({
-                        ranges,
-                        rect: { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width },
-                        text,
-                      });
-                    }}
+                    searchRange={vSearchRange}
+                    onRegisterVerseRef={handleRegisterVerseRef}
+                    onHighlightClick={handleHighlightClick}
                   />
                 </div>
               );
@@ -254,31 +303,34 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
               onMouseDown={() => { skipNextMouseUp.current = true; }}
               style={{
                 top: activeSelection.rect.bottom - 200,
-                left: Math.max(8, Math.min(
-                  window.innerWidth - 322,
-                  activeSelection.rect.left + activeSelection.rect.width / 2 - 157,
-                )),
+                left: Math.max(
+                  8,
+                  Math.min(
+                    window.innerWidth - 322,
+                    activeSelection.rect.left + activeSelection.rect.width / 2 - 157,
+                  ),
+                ),
               }}
             >
               <TextSelectionToolbar
                 activeColor={overlappingColor}
-                onHighlight={color => {
+                onHighlight={(color) => {
                   const first = activeSelection.ranges[0];
                   const last = activeSelection.ranges[activeSelection.ranges.length - 1];
                   if (color === null) {
-                    removeHighlight(bookId, chapterNumber, first.verseNumber, first.start, last.verseNumber, last.end);
+                    void removeHighlight(bookId, chapterNumber, first.verseNumber, first.start, last.verseNumber, last.end);
                     dismiss();
                   } else {
                     requireAuth(() => {
-                      addHighlight(bookId, chapterNumber, first.verseNumber, first.start, last.verseNumber, last.end, color);
+                      void addHighlight(bookId, chapterNumber, first.verseNumber, first.start, last.verseNumber, last.end, color);
                       dismiss();
                     });
                   }
                 }}
-                onSaveNote={noteText => {
+                onSaveNote={(noteText) => {
                   requireAuth(() => {
                     const [r] = activeSelection.ranges;
-                    addNote(bookId, chapterNumber, r.verseNumber, r.start, r.end, noteText);
+                    void addNote(bookId, chapterNumber, r.verseNumber, r.start, r.end, noteText);
                     toast.success("Note saved");
                     dismiss();
                   });
@@ -299,4 +351,4 @@ export function ChapterBlock({ bookId, chapterNumber, verses, isLoading, isEmpty
         )}
     </div>
   );
-}
+});

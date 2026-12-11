@@ -5,29 +5,27 @@ mod commands;
 mod db;
 mod models;
 
+use std::sync::{Arc, Mutex};
 use db::Database;
 use tauri::Manager;
 
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let app_data_dir = app.path().app_data_dir()
-                .expect("Failed to resolve app data directory");
-
-            std::fs::create_dir_all(&app_data_dir)
-                .expect("Failed to create app data directory");
+            let app_data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&app_data_dir)?;
 
             let db_path = app_data_dir.join("berrie.db");
-            let conn = db::open(&db_path)
-                .expect("Failed to open database");
+            let conn = db::open(&db_path)?;
 
-            app.manage(Database(std::sync::Mutex::new(conn)));
+            app.manage(Database(Arc::new(Mutex::new(conn))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::bible::get_books,
             commands::bible::get_chapters,
             commands::bible::get_verses,
+            commands::bible::full_text_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

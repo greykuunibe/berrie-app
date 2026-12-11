@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { Binoculars, Highlight, Notes, Bars } from "@Icons";
 import { ToggleGroup, FeatureCover, BookShader, Input } from "@components/primitives";
@@ -22,36 +22,67 @@ export interface ReaderLeftPanelProps {
 type ActiveTab = "chapters" | "highlights" | "notes" | "search";
 
 const TABS = [
-  { label: "Chapters",   value: "chapters",   icon: Bars        },
-  { label: "Highlights", value: "highlights", icon: Highlight   },
-  { label: "Notes",      value: "notes",      icon: Notes       },
-  { label: "Search",     value: "search",     icon: Binoculars  },
+  { label: "Chapters",   value: "chapters",   icon: Bars       },
+  { label: "Highlights", value: "highlights", icon: Highlight  },
+  { label: "Notes",      value: "notes",      icon: Notes      },
+  { label: "Search",     value: "search",     icon: Binoculars },
 ];
 
-export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, verseTextMap, currentChapter, onScrollToVerse, onSearchClear }: ReaderLeftPanelProps) {
-  const { highlights, notes } = useAnnotationStore();
+export function ReaderLeftPanel({
+  bookId,
+  bookName,
+  bookOrder,
+  chapterNumbers,
+  verseTextMap,
+  currentChapter,
+  onScrollToVerse,
+  onSearchClear,
+}: ReaderLeftPanelProps) {
+  const highlights = useAnnotationStore((s) => s.highlights);
+  const notes = useAnnotationStore((s) => s.notes);
   const [activeTab, setActiveTab] = useState<ActiveTab>("chapters");
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeResult, setActiveResult] = useState<number | null>(null);
+  const deferredSearch = useDeferredValue(searchQuery);
 
   const prefix = `${bookId}:`;
 
-  // highlights are now keyed by "bookId:chapter" (not "bookId:chapter:verse")
-  const bookHighlights = Object.entries(highlights)
-    .filter(([key]) => key.startsWith(prefix) && key.split(":").length === 2)
-    .flatMap(([key, hls]) => {
-      const [, chStr] = key.split(":");
-      return hls.map(h => ({ ...h, chapter: Number(chStr) }));
-    })
-    .sort((a, b) => a.chapter - b.chapter || a.fromVerse - b.fromVerse);
+  const bookHighlights = useMemo(
+    () =>
+      Object.entries(highlights)
+        .filter(([key]) => key.startsWith(prefix) && key.split(":").length === 2)
+        .flatMap(([key, hls]) => {
+          const [, chStr] = key.split(":");
+          return hls.map((h) => ({ ...h, chapter: Number(chStr) }));
+        })
+        .sort((a, b) => a.chapter - b.chapter || a.fromVerse - b.fromVerse),
+    [highlights, prefix],
+  );
 
-  const bookNotes = Object.entries(notes)
-    .filter(([key]) => key.startsWith(prefix))
-    .flatMap(([key, ns]) => {
-      const [, chStr, vStr] = key.split(":");
-      return ns.map(n => ({ ...n, chapter: Number(chStr), verse: Number(vStr) }));
-    })
-    .sort((a, b) => a.chapter - b.chapter || a.verse - b.verse);
+  const bookNotes = useMemo(
+    () =>
+      Object.entries(notes)
+        .filter(([key]) => key.startsWith(prefix))
+        .flatMap(([key, ns]) => {
+          const [, chStr, vStr] = key.split(":");
+          return ns.map((n) => ({ ...n, chapter: Number(chStr), verse: Number(vStr) }));
+        })
+        .sort((a, b) => a.chapter - b.chapter || a.verse - b.verse),
+    [notes, prefix],
+  );
+
+  const searchResults = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    if (!q) return [];
+    return Object.entries(verseTextMap)
+      .filter(([, text]) => text.toLowerCase().includes(q))
+      .map(([key, text]) => {
+        const [chStr, vStr] = key.split(":");
+        return { chapter: Number(chStr), verse: Number(vStr), text };
+      })
+      .sort((a, b) => a.chapter - b.chapter || a.verse - b.verse);
+  }, [deferredSearch, verseTextMap]);
+
+  const normalizedQuery = deferredSearch.trim().toLowerCase();
 
   return (
     <div className="flex flex-col h-full w-72 shrink-0 overflow-hidden px-2 py-4 gap-3">
@@ -70,7 +101,7 @@ export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, v
       <ToggleGroup
         variant="toggle"
         value={activeTab}
-        onChange={v => {
+        onChange={(v) => {
           if (activeTab === "search" && v !== "search") onSearchClear();
           setActiveTab(v as ActiveTab);
         }}
@@ -85,18 +116,15 @@ export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, v
           chapterNumbers.length === 0 ? (
             <p className="text-sm px-2 text-text-muted">No chapters available</p>
           ) : (
-            <>
-              {/* <span className="text-sm font-medium text-text-muted px-1 pb-1">Chapters</span> */}
-              <CVSelector
-                title="Chapters"
-                plain
-                variant="md"
-                pageSize={30}
-                items={chapterNumbers}
-                selected={currentChapter ?? null}
-                onSelect={ch => onScrollToVerse(ch, 1)}
-              />
-            </>
+            <CVSelector
+              title="Chapters"
+              plain
+              variant="md"
+              pageSize={30}
+              items={chapterNumbers}
+              selected={currentChapter ?? null}
+              onSelect={(ch) => onScrollToVerse(ch, 1)}
+            />
           )
         )}
 
@@ -110,7 +138,7 @@ export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, v
               const excerpt = verseText.slice(h.fromOffset, h.fromVerse === h.toVerse ? h.toOffset : undefined);
               return (
                 <div
-                  key={i}
+                  key={h.dbId ?? h.clientId ?? i}
                   className="flex items-center gap-2 py-2 px-2 rounded-lg hover:bg-surface-2 cursor-pointer transition-colors"
                   onClick={() => onScrollToVerse(h.chapter, h.fromVerse)}
                 >
@@ -136,9 +164,10 @@ export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, v
               <p className="text-sm px-2 text-text-muted">Notes inside {bookName} will appear here</p>
             ) : bookNotes.map((n, i) => (
               <button
-                key={i}
+                key={n.dbId ?? n.clientId ?? i}
                 type="button"
-                className="flex flex-col gap-0.5 py-2 px-2 rounded-lg hover:bg-surface-2 transition-colors text-left w-full"
+                onClick={() => onScrollToVerse(n.chapter, n.verse)}
+                className="flex flex-col gap-0.5 py-2 px-2 rounded-lg hover:bg-surface-2 transition-colors text-left w-full cursor-pointer"
               >
                 <span className="text-xs text-text-muted">Ch {n.chapter} · v{n.verse}</span>
                 <span className="text-sm text-text-primary line-clamp-2 leading-relaxed">{n.text}</span>
@@ -154,45 +183,45 @@ export function ReaderLeftPanel({ bookId, bookName, bookOrder, chapterNumbers, v
               icon={Binoculars}
               placeholder={`Find text in ${bookName}`}
               value={searchQuery}
-              onChange={e => { setSearchQuery(e.target.value); setActiveResult(null); }}
-              onClear={() => { setSearchQuery(""); setActiveResult(null); }}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onClear={() => setSearchQuery("")}
               autoFocus
             />
-            {searchQuery.trim() && (() => {
-              const q = searchQuery.trim().toLowerCase();
-              const results = Object.entries(verseTextMap)
-                .filter(([, text]) => text.toLowerCase().includes(q))
-                .map(([key, text]) => {
-                  const [chStr, vStr] = key.split(":");
-                  return { chapter: Number(chStr), verse: Number(vStr), text };
-                })
-                .sort((a, b) => a.chapter - b.chapter || a.verse - b.verse);
-              return results.length === 0 ? (
+            {normalizedQuery && (
+              searchResults.length === 0 ? (
                 <p className="text-xs select-none px-2 my-2 text-text-muted">No results found</p>
               ) : (
                 <>
-                  <span className="text-sm font-medium text-text-muted my-2 px-2">{results.length} match{results.length !== 1 ? "es" : ""}</span>
-                  {results.map((r, i) => {
-                    const idx = r.text.toLowerCase().indexOf(q);
+                  <span className="text-sm font-medium text-text-muted my-2 px-2">
+                    {searchResults.length} match{searchResults.length !== 1 ? "es" : ""}
+                  </span>
+                  {searchResults.map((r) => {
+                    const idx = r.text.toLowerCase().indexOf(normalizedQuery);
                     const padStart = Math.max(0, idx - 20);
-                    const snippet = (padStart > 0 ? "…" : "") + r.text.slice(padStart, idx + q.length + 40) + (idx + q.length + 40 < r.text.length ? "…" : "");
+                    const snippet =
+                      (padStart > 0 ? "…" : "") +
+                      r.text.slice(padStart, idx + normalizedQuery.length + 40) +
+                      (idx + normalizedQuery.length + 40 < r.text.length ? "…" : "");
                     return (
                       <button
-                        key={i}
+                        key={`${r.chapter}:${r.verse}`}
                         type="button"
                         className="flex flex-col gap-0.5 cursor-pointer py-2 px-2 rounded-lg bg-surface-0 transition-colors text-left w-full"
-                        onClick={() => {
-                          setActiveResult(i);
-                          onScrollToVerse(r.chapter, r.verse, { query: q, start: idx, end: idx + q.length });
-                        }}
+                        onClick={() =>
+                          onScrollToVerse(r.chapter, r.verse, {
+                            query: normalizedQuery,
+                            start: idx,
+                            end: idx + normalizedQuery.length,
+                          })
+                        }
                       >
                         <span className="text-sm text-text-primary line-clamp-2 leading-relaxed">{snippet}</span>
                       </button>
                     );
                   })}
                 </>
-              );
-            })()}
+              )
+            )}
           </>
         )}
       </div>

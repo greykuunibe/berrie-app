@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Result};
+use rusqlite::{Connection, Result, Transaction};
 
 struct BookSeed {
     name: &'static str,
@@ -88,37 +88,46 @@ const BOOKS: &[BookSeed] = &[
     BookSeed { name: "Revelation",       abbreviation: "Rev", category: "Prophecy",         testament: "NT", chapter_count: 22,  book_order: 66 },
 ];
 
-pub fn seed_books(conn: &Connection) -> Result<()> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM books",
-        [],
-        |row| row.get(0),
+pub fn backfill_book_orders(tx: &Transaction<'_>) -> Result<()> {
+    let mut stmt = tx.prepare(
+        "UPDATE books SET book_order = ?1 WHERE name = ?2 AND book_order = 0",
     )?;
+    for book in BOOKS {
+        stmt.execute(rusqlite::params![book.book_order, book.name])?;
+    }
+    Ok(())
+}
 
+pub fn seed_books(conn: &mut Connection) -> Result<()> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM books", [], |row| row.get(0))?;
     if count > 0 {
         return Ok(());
     }
 
-    let mut stmt = conn.prepare(
-        "INSERT INTO books (name, abbreviation, category, type, chapter_count, book_order)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
-    )?;
+    // Single transaction batches all 66 inserts into one WAL commit instead of 66 fsyncs
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO books (name, abbreviation, category, testament, chapter_count, book_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
 
-    for book in BOOKS {
-        stmt.execute(rusqlite::params![
-            book.name,
-            book.abbreviation,
-            book.category,
-            book.testament,
-            book.chapter_count,
-            book.book_order,
-        ])?;
+        for book in BOOKS {
+            stmt.execute(rusqlite::params![
+                book.name,
+                book.abbreviation,
+                book.category,
+                book.testament,
+                book.chapter_count,
+                book.book_order,
+            ])?;
+        }
     }
-
+    tx.commit()?;
     Ok(())
 }
 
-pub fn run(conn: &Connection) -> Result<()> {
+pub fn run(conn: &mut Connection) -> Result<()> {
     seed_books(conn)?;
     Ok(())
 }

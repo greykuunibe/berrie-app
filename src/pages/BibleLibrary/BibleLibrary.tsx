@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { EmptyState, ButtonTrigger, ToggleGroup, ConnectionError } from "@components/primitives";
 import { Menu } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
 import { FeatureCover } from "@components/primitives";
 import { Bible } from "@Icons";
-import { useBible } from "@/hooks/useBible";
+import { useBibleBootstrap } from "@/hooks/useBible";
+import { useBibleStore } from "@/stores/bible.store";
 import { useUIStore } from "@/stores/ui.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useRecentStore } from "@/stores/recent.store";
@@ -34,7 +35,15 @@ const TESTAMENTS: Array<{ label: string; value: Testament }> = [
 // ── BibleLibrary ──────────────────────────────────────────────────────────────
 
 export function BibleLibrary() {
-  const { books, isLoadingBooks, error, loadBooks, selectBook, loadChapters } = useBible();
+  useBibleBootstrap();
+
+  const books = useBibleStore((s) => s.books);
+  const isLoadingBooks = useBibleStore((s) => s.isLoadingBooks);
+  const error = useBibleStore((s) => s.error);
+  const loadBooks = useBibleStore((s) => s.loadBooks);
+  const selectBook = useBibleStore((s) => s.selectBook);
+  const loadChapters = useBibleStore((s) => s.loadChapters);
+
   const openTab = useTabsStore((s) => s.openTab);
   const addRecent = useRecentStore((s) => s.addRecent);
   const testament = useUIStore((s) => s.bibleLibraryTestament);
@@ -45,16 +54,23 @@ export function BibleLibrary() {
 
   const categories = testament === "OT" ? OT_CATEGORIES : NT_CATEGORIES;
 
-  const pillOptions = [
-    { label: "All", value: "all" },
-    ...categories.map((c) => ({ label: c.label, value: c.value })),
-  ];
+  const pillOptions = useMemo(
+    () => [
+      { label: "All", value: "all" },
+      ...categories.map((c) => ({ label: c.label, value: c.value })),
+    ],
+    [categories],
+  );
 
-  const filtered = books.filter((b) => {
-    const matchesTestament = b.testament === testament;
-    const matchesCategory = !activeCategory || b.category === activeCategory;
-    return matchesTestament && matchesCategory;
-  });
+  const filtered = useMemo(
+    () =>
+      books.filter((b) => {
+        const matchesTestament = b.testament === testament;
+        const matchesCategory = !activeCategory || b.category === activeCategory;
+        return matchesTestament && matchesCategory;
+      }),
+    [books, testament, activeCategory],
+  );
 
   const currentTestamentLabel =
     TESTAMENTS.find((t) => t.value === testament)?.label ?? "Old Testament";
@@ -141,7 +157,7 @@ export function BibleLibrary() {
                 abbreviation={book.abbreviation}
                 onClick={() => {
                   selectBook(book);
-                  loadChapters(book.id);
+                  void loadChapters(book.id);
                   addRecent({
                     id: String(book.id),
                     type: "book",

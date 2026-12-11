@@ -1,27 +1,30 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import {
+  tryLocalBooks,
+  tryLocalChapters,
+  tryLocalVerses,
+  searchLocalDatabase,
+  type LocalSearchResult,
+} from "@/lib/bible.repository";
 import type { Book, Chapter, Verse } from "@/types";
 
 export function useTauri() {
   const isDesktop = isTauri();
 
   async function getBooks(): Promise<Book[]> {
-    if (!isDesktop) return [];
-    return invoke<Book[]>("get_books");
+    return (await tryLocalBooks()) ?? [];
   }
 
   async function getChapters(bookId: number): Promise<Chapter[]> {
-    if (!isDesktop) return [];
-    return invoke<Chapter[]>("get_chapters", { bookId: bookId });
+    return (await tryLocalChapters(bookId)) ?? [];
   }
 
   async function getVerses(chapterId: number, translationId: number): Promise<Verse[]> {
-    if (!isDesktop) return [];
-    return invoke<Verse[]>("get_verses", { chapterId: chapterId, translationId: translationId });
+    return (await tryLocalVerses(chapterId, translationId)) ?? [];
   }
 
-  async function searchLocal(query: string): Promise<{ verses: Verse[]; noteIds: number[] }> {
-    if (!isDesktop) return { verses: [], noteIds: [] };
-    return invoke("full_text_search", { query });
+  async function searchLocal(query: string): Promise<LocalSearchResult> {
+    return (await searchLocalDatabase(query)) ?? { verses: [], noteIds: [] };
   }
 
   return { getBooks, getChapters, getVerses, searchLocal, isDesktop };

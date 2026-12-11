@@ -18,7 +18,10 @@ interface SearchStore {
   clearError: () => void;
 }
 
-export const useSearchStore = create<SearchStore>((set) => ({
+let searchReqSeq = 0;
+let activeSearchController: AbortController | null = null;
+
+export const useSearchStore = create<SearchStore>((set, get) => ({
   query: "",
   results: [],
   activeTranslation: "KJV",
@@ -26,27 +29,40 @@ export const useSearchStore = create<SearchStore>((set) => ({
   error: null,
 
   search: async (query: string, translation?: string) => {
-    if (!query.trim()) return;
-    set((state) => ({
+    const trimmed = query.trim();
+    if (!trimmed) return;
+
+    activeSearchController?.abort();
+    const controller = new AbortController();
+    activeSearchController = controller;
+    const reqId = ++searchReqSeq;
+
+    const targetTranslation = translation ?? get().activeTranslation;
+
+    set({
       query,
       isSearching: true,
       error: null,
-      activeTranslation: translation ?? state.activeTranslation,
-    }));
+      activeTranslation: targetTranslation,
+    });
+
     try {
-      const results = await searchVerses(
-        query,
-        translation,
-        30
-      );
+      const results = await searchVerses(trimmed, targetTranslation, 30, controller.signal);
+      if (reqId !== searchReqSeq) return;
       set({ results, isSearching: false });
     } catch (err) {
+      if (reqId !== searchReqSeq || controller.signal.aborted) return;
       set({ error: (err as Error).message, isSearching: false });
     }
   },
 
   setQuery: (query) => set({ query }),
   setActiveTranslation: (translation) => set({ activeTranslation: translation }),
-  clearResults: () => set({ results: [], query: "" }),
+  clearResults: () => {
+    activeSearchController?.abort();
+    activeSearchController = null;
+    searchReqSeq++;
+    set({ results: [], query: "", isSearching: false });
+  },
   clearError: () => set({ error: null }),
 }));

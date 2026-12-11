@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@components/primitives";
 import { Icon } from "@components/primitives/Icons";
 import { Search, Bible, Note, Clock } from "@Icons";
 import { useSearchStore } from "@/stores/search.store";
+import { useBibleStore } from "@/stores/bible.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useRecentStore } from "@/stores/recent.store";
 import type { VerseSearchResult } from "@/lib/search.service";
@@ -16,10 +17,24 @@ export function SearchBar({ className }: { className?: string }) {
   const wrapperRef  = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { query, results, isSearching, search, setQuery, clearResults } = useSearchStore();
-  const openTab   = useTabsStore(s => s.openTab);
-  const recents   = useRecentStore(s => s.items);
-  const recentBooks = recents.filter(r => r.type === "book").slice(0, 6);
+  const query        = useSearchStore((s) => s.query);
+  const results      = useSearchStore((s) => s.results);
+  const isSearching  = useSearchStore((s) => s.isSearching);
+  const search       = useSearchStore((s) => s.search);
+  const setQuery     = useSearchStore((s) => s.setQuery);
+  const clearResults = useSearchStore((s) => s.clearResults);
+  const openTab      = useTabsStore((s) => s.openTab);
+  const recents      = useRecentStore((s) => s.items);
+  const recentBooks  = useMemo(
+    () => recents.filter((r) => r.type === "book").slice(0, 6),
+    [recents],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   function openMenu() {
     if (open) return;
@@ -43,7 +58,10 @@ export function SearchBar({ className }: { className?: string }) {
     setQuery(val);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!val.trim()) { clearResults(); return; }
-    debounceRef.current = setTimeout(() => search(val), 300);
+    debounceRef.current = setTimeout(() => {
+      const abbr = useBibleStore.getState().activeTranslation?.abbreviation;
+      void search(val, abbr);
+    }, 300);
   }
 
   function handleSelectResult(result: VerseSearchResult) {

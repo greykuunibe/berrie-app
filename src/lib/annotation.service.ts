@@ -1,23 +1,98 @@
 import { supabase } from "./supabase";
+import { dedupeInFlight, isMissingRpcError } from "./cache";
 import type { DbVerseHighlight, DbVerseNote, DbVerseReaction } from "@/types";
+
+const POSTGREST_PAGE_SIZE = 1000;
+
+/**
+ * Reads the current user ID from the local Supabase session without triggering
+ * a live `/auth/v1/user` HTTP round-trip on every annotation write.
+ */
+async function getSessionUserId(): Promise<string | null> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data.session?.user?.id ?? null;
+}
 
 // ── Fetch ─────────────────────────────────────────────────────────────────────
 
-export async function fetchAnnotationsForChapter(bookId: number, chapterNumber: number) {
-  const filter = { book_id: bookId, chapter_num: chapterNumber };
+/**
+ * Fetches all highlights and notes for an entire book in 2 queries (paginated)
+ * instead of 2 × chapterCount (up to 300 queries for Psalms).
+ */
+export async function fetchAnnotationsForBook(
+  bookId: number,
+  signal?: AbortSignal,
+): Promise<{ highlights: DbVerseHighlight[]; notes: DbVerseNote[] }> {
+  return dedupeInFlight(`annotations:book:${bookId}`, async () => {
+    const fetchAllPages = async <T>(table: "verse_highlights" | "verse_notes"): Promise<T[]> => {
+      const all: T[] = [];
+      let offset = 0;
+      while (true) {
+        let query = supabase
+          .from(table)
+          .select("*")
+          .eq("book_id", bookId)
+          .order("created_at")
+          .range(offset, offset + POSTGREST_PAGE_SIZE - 1);
+        if (signal) query = query.abortSignal(signal);
 
-  const [hlRes, noteRes] = await Promise.all([
-    supabase.from("verse_highlights").select("*").match(filter).order("created_at"),
-    supabase.from("verse_notes").select("*").match(filter).order("created_at"),
-  ]);
+        const { data, error } = await query;
+        if (error) throw error;
+        const rows = (data ?? []) as T[];
+        all.push(...rows);
+        if (rows.length < POSTGREST_PAGE_SIZE) break;
+        offset += POSTGREST_PAGE_SIZE;
+      }
+      return all;
+    };
 
-  return {
-    highlights: (hlRes.data ?? []) as DbVerseHighlight[],
-    notes: (noteRes.data ?? []) as DbVerseNote[],
-  };
+    const [highlights, notes] = await Promise.all([
+      fetchAllPages<DbVerseHighlight>("verse_highlights"),
+      fetchAllPages<DbVerseNote>("verse_notes"),
+    ]);
+
+    return { highlights, notes };
+  });
+}
+
+export async function fetchAnnotationsForChapter(
+  bookId: number,
+  chapterNumber: number,
+  signal?: AbortSignal,
+): Promise<{ highlights: DbVerseHighlight[]; notes: DbVerseNote[] }> {
+  return dedupeInFlight(`annotations:chapter:${bookId}:${chapterNumber}`, async () => {
+    const filter = { book_id: bookId, chapter_num: chapterNumber };
+
+    let hlQuery = supabase.from("verse_highlights").select("*").match(filter).order("created_at");
+    let noteQuery = supabase.from("verse_notes").select("*").match(filter).order("created_at");
+    if (signal) {
+      hlQuery = hlQuery.abortSignal(signal);
+      noteQuery = noteQuery.abortSignal(signal);
+    }
+
+    const [hlRes, noteRes] = await Promise.all([hlQuery, noteQuery]);
+    if (hlRes.error) throw hlRes.error;
+    if (noteRes.error) throw noteRes.error;
+
+    return {
+      highlights: (hlRes.data ?? []) as DbVerseHighlight[],
+      notes: (noteRes.data ?? []) as DbVerseNote[],
+    };
+  });
 }
 
 // ── Highlights ────────────────────────────────────────────────────────────────
+
+export interface HighlightInsertPayload {
+  book_id: number;
+  chapter_num: number;
+  from_verse_num: number;
+  from_off: number;
+  to_verse_num: number;
+  to_off: number;
+  color: string;
+}
 
 export async function insertHighlight(
   bookId: number,
@@ -28,20 +103,83 @@ export async function insertHighlight(
   toOff: number,
   color: string,
 ): Promise<DbVerseHighlight | null> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  const userId = await getSessionUserId();
+  if (!userId) return null;
+
   const { data, error } = await supabase
     .from("verse_highlights")
-    .insert({ user_id: user.id, book_id: bookId, chapter_num: chapterNum, from_verse_num: fromVerseNum, from_off: fromOff, to_verse_num: toVerseNum, to_off: toOff, color })
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      chapter_num: chapterNum,
+      from_verse_num: fromVerseNum,
+      from_off: fromOff,
+      to_verse_num: toVerseNum,
+      to_off: toOff,
+      color,
+    })
     .select()
     .single();
-  if (error) { console.error("[annotation] insertHighlight", error); return null; }
+
+  if (error) throw error;
   return data as DbVerseHighlight;
+}
+
+export async function insertHighlightsBatch(
+  rows: HighlightInsertPayload[],
+): Promise<DbVerseHighlight[]> {
+  if (rows.length === 0) return [];
+  const userId = await getSessionUserId();
+  if (!userId) return [];
+
+  const { data, error } = await supabase
+    .from("verse_highlights")
+    .insert(rows.map((row) => ({ ...row, user_id: userId })))
+    .select();
+
+  if (error) throw error;
+  return (data ?? []) as DbVerseHighlight[];
 }
 
 export async function deleteHighlight(id: string): Promise<void> {
   const { error } = await supabase.from("verse_highlights").delete().eq("id", id);
-  if (error) console.error("[annotation] deleteHighlight", error);
+  if (error) throw error;
+}
+
+export async function deleteHighlights(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from("verse_highlights").delete().in("id", ids);
+  if (error) throw error;
+}
+
+/**
+ * Atomically replaces overlapping highlights via Postgres RPC when deployed,
+ * falling back to batched delete + batch insert otherwise.
+ */
+export async function replaceHighlightRange(params: {
+  deleteIds: string[];
+  inserts: HighlightInsertPayload[];
+}): Promise<DbVerseHighlight[]> {
+  const userId = await getSessionUserId();
+  if (!userId) return [];
+
+  const { data, error } = await supabase.rpc("replace_verse_highlights", {
+    p_delete_ids: params.deleteIds,
+    p_inserts: params.inserts,
+  });
+
+  if (!error && Array.isArray(data)) {
+    return data as DbVerseHighlight[];
+  }
+
+  if (error && !isMissingRpcError(error)) {
+    throw error;
+  }
+
+  // Fallback when RPC migration has not been applied yet:
+  // Insert new/tail rows first or delete then batch-insert (2 queries total, 0 auth round-trips).
+  await deleteHighlights(params.deleteIds);
+  return insertHighlightsBatch(params.inserts);
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────────
@@ -54,20 +192,36 @@ export async function insertNote(
   endOff: number,
   content: string,
 ): Promise<DbVerseNote | null> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  const userId = await getSessionUserId();
+  if (!userId) return null;
+
   const { data, error } = await supabase
     .from("verse_notes")
-    .insert({ user_id: user.id, book_id: bookId, chapter_num: chapterNum, verse_num: verseNum, start_off: startOff, end_off: endOff, content })
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      chapter_num: chapterNum,
+      verse_num: verseNum,
+      start_off: startOff,
+      end_off: endOff,
+      content,
+    })
     .select()
     .single();
-  if (error) { console.error("[annotation] insertNote", error); return null; }
+
+  if (error) throw error;
   return data as DbVerseNote;
 }
 
 export async function deleteNote(id: string): Promise<void> {
   const { error } = await supabase.from("verse_notes").delete().eq("id", id);
-  if (error) console.error("[annotation] deleteNote", error);
+  if (error) throw error;
+}
+
+export async function deleteNotes(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from("verse_notes").delete().in("id", ids);
+  if (error) throw error;
 }
 
 // ── Reactions ─────────────────────────────────────────────────────────────────
@@ -80,21 +234,31 @@ export async function upsertReaction(
   endOff: number,
   emoji: string,
 ): Promise<DbVerseReaction | null> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  const userId = await getSessionUserId();
+  if (!userId) return null;
+
   const { data, error } = await supabase
     .from("verse_reactions")
     .upsert(
-      { user_id: user.id, book_id: bookId, chapter_num: chapterNum, verse_num: verseNum, start_off: startOff, end_off: endOff, emoji },
-      { onConflict: "book_id,chapter_num,verse_num,start_off,end_off" },
+      {
+        user_id: userId,
+        book_id: bookId,
+        chapter_num: chapterNum,
+        verse_num: verseNum,
+        start_off: startOff,
+        end_off: endOff,
+        emoji,
+      },
+      { onConflict: "user_id,book_id,chapter_num,verse_num,start_off,end_off" },
     )
     .select()
     .single();
-  if (error) { console.error("[annotation] upsertReaction", error); return null; }
+
+  if (error) throw error;
   return data as DbVerseReaction;
 }
 
 export async function deleteReaction(id: string): Promise<void> {
   const { error } = await supabase.from("verse_reactions").delete().eq("id", id);
-  if (error) console.error("[annotation] deleteReaction", error);
+  if (error) throw error;
 }

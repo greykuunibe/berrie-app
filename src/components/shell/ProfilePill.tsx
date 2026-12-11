@@ -5,14 +5,14 @@ import { Profile, Download, Mail, Bible, SignOut } from "@Icons";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { Menu } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
+import { supabase } from "@/lib/supabase";
+import { toast } from "@/lib/toast";
 
 function ProfileMenu({ onClose }: { onClose: () => void }) {
   const { user } = useCurrentUser();
   const navigate = useNavigate();
 
   const handleSignOut = async () => {
-    const { supabase } = await import("@/lib/supabase");
-    const { toast } = await import("@/lib/toast");
     await supabase.auth.signOut();
     toast.info("Signed out");
     onClose();

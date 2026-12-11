@@ -19,16 +19,28 @@ function ensureHighlightStyles() {
   document.head.appendChild(style);
 }
 
+interface CSSHighlightRegistry {
+  set: (name: string, highlight: unknown) => void;
+}
+interface CSSWithHighlights {
+  highlights?: CSSHighlightRegistry;
+}
+interface WindowWithHighlight {
+  Highlight?: new (...ranges: Range[]) => unknown;
+}
+
 // Per-color range lists (module-level — persist across container instances)
 const colorRanges: Partial<Record<HighlightColor, Range[]>> = {};
 
 function addHighlightRange(range: Range, color: HighlightColor) {
-  if (!(CSS as any).highlights) return; // API not supported
+  const highlights = (CSS as unknown as CSSWithHighlights).highlights;
+  const HighlightCtor = (window as unknown as WindowWithHighlight).Highlight;
+  if (!highlights || !HighlightCtor) return; // API not supported
   ensureHighlightStyles();
   const list = colorRanges[color] ?? [];
   list.push(range.cloneRange());
   colorRanges[color] = list;
-  (CSS as any).highlights.set(`berrie-hl-${color}`, new (window as any).Highlight(...list));
+  highlights.set(`berrie-hl-${color}`, new HighlightCtor(...list));
 }
 
 // ── SelectionContainer ────────────────────────────────────────────────────────
@@ -116,7 +128,7 @@ export const SelectionContainer = forwardRef<HTMLDivElement, SelectionContainerP
             <TextSelectionToolbar
               activeColor={null}
               onHighlight={handleHighlight}
-              onSaveNote={(_text: string) => dismiss()}
+              onSaveNote={() => dismiss()}
               onClose={handleCopy}
             />
           </div>

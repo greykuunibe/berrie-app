@@ -4,6 +4,7 @@ import { CircleX } from "lucide-react";
 
 export function Input({
   label,
+  error,
   icon,
   onClear,
   id,
@@ -32,17 +33,20 @@ export function Input({
         )}
         <input
           id={id}
+          aria-invalid={Boolean(error) || undefined}
           className={[
             "h-9 w-full rounded-xl",
             "bg-surface-1",
-            "border border-border-gray-1",
+            error ? "border border-red-500" : "border border-border-gray-1",
             icon ? "pl-8" : "pl-3",
             showClear ? "pr-8" : "pr-3",
             "py-1.5",
             "text-sm text-text-primary",
             "outline-none",
             "transition-[color,border-color,box-shadow]",
-            "focus:border-border-brand focus:shadow-element-box-shadow",
+            error
+              ? "focus:border-red-500"
+              : "focus:border-border-brand focus:shadow-element-box-shadow",
             "disabled:cursor-not-allowed disabled:opacity-50",
             className,
           ]
@@ -60,6 +64,10 @@ export function Input({
           </button>
         )}
       </div>
+
+      {error && (
+        <p className="text-xs text-red-500 leading-tight">{error}</p>
+      )}
     </div>
   );
 }

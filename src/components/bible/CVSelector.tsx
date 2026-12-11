@@ -100,9 +100,6 @@ export function CVSelector({
     if (page > 0) { pageDir.current = -1; setPage(p => p - 1); }
   }
 
-  const rangeStart = paginated ? page * pageSize! + 1 : 1;
-  const rangeEnd   = paginated ? Math.min((page + 1) * pageSize!, items.length) : items.length;
-
   // ── Collapsible open/pos ─────────────────────────────────────────────────────
   const [open, setOpen] = useState(!defaultCollapsed);
   const [panelPos, setPanelPos] = useState({ top: 0, left: 0 });
