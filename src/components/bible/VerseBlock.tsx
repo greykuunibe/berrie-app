@@ -63,7 +63,13 @@ function renderHighlightedText(
     atom.hl ? (
       <mark
         key={`hl-${atom.start}-${i}`}
-        style={{ background: HIGHLIGHT_COLORS[atom.hl.color].bg, borderRadius: 2, paddingInline: 1, cursor: "pointer" }}
+        style={{
+          background: HIGHLIGHT_COLORS[atom.hl.color].bg,
+          color: "var(--color-text-primary)",
+          borderRadius: 2,
+          paddingInline: 1,
+          cursor: "pointer",
+        }}
         onClick={(e) => {
           e.stopPropagation();
           onHighlightClick?.(
@@ -131,8 +137,9 @@ export const VerseBlock = memo(function VerseBlock({
         {segments.map((seg, i) =>
           seg.isMatch ? (
             <mark key={i} style={{
-              background: seg.isFill ? "#FEF08A" : "transparent",
-              border: "1.5px solid #FEF08A",
+              background: seg.isFill ? "var(--color-highlight-search-bg)" : "transparent",
+              color: "var(--color-text-primary)",
+              border: "1.5px solid var(--color-highlight-search-border)",
               borderRadius: 3,
               paddingInline: 1,
             }}>

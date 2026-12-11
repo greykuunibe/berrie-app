@@ -11,17 +11,14 @@ export function MenuItem({ icon, label, onClick, rightIcon, selected, danger, di
       className={[
         "flex items-center justify-between w-full min-h-6.5 px-2 py-2 gap-1.5 rounded-md text-left transition-colors",
         danger
-          ? "text-red-500 hover:bg-red-50"
+          ? "text-danger hover:bg-danger-surface"
           : "text-text-primary hover:bg-surface-2",
         disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer",
       ].join(" ")}
     >
       <span className="flex items-center gap-1.5 min-w-0">
         {icon && <Icon icon={icon} size={16} color={danger ? "danger" : "muted"} />}
-        <span
-          className="text-sm leading-none truncate"
-          style={{ color: danger ? "#F03737" : undefined }}
-        >
+        <span className="text-sm leading-none truncate">
           {label}
         </span>
       </span>

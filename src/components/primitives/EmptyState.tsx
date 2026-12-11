@@ -19,7 +19,7 @@ export function EmptyState({ icon: Icon, title, action }: EmptyStateProps) {
         <Icon
           width={60}
           height={60}
-          className="text-surface-2"
+          className="text-text-muted/75"
           aria-hidden="true"
         />
       </div>

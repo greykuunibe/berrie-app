@@ -17,7 +17,7 @@ const iconColorStyles: Record<IconColor, string> = {
   primary: "text-text-primary",
   white: "text-text-inverted",
   brand: "text-text-brand",
-  danger: "text-red-500",
+  danger: "text-danger",
 };
 
 export function Icon({
