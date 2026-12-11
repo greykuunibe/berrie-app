@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { supabase } from "./supabase";
 import { LRUCache, dedupeInFlight } from "./cache";
 import { tryLocalBooks, tryLocalChapters, tryLocalVerses } from "./bible.repository";
@@ -33,25 +34,31 @@ export function clearBibleCaches() {
 export async function fetchBooks(signal?: AbortSignal): Promise<Book[]> {
   if (booksCache) return booksCache;
 
-  return dedupeInFlight("bible:books", async () => {
-    let query = supabase.from("books").select("*").order("book_order");
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (!error && data && data.length > 0) {
-      booksCache = data as Book[];
-      return booksCache;
-    }
+  return dedupeInFlight(
+    "bible:books",
+    async (sharedSignal) => {
+      const { data, error } = await supabase
+        .from("books")
+        .select("*")
+        .order("book_order")
+        .abortSignal(sharedSignal);
+      if (!error && data && data.length > 0) {
+        booksCache = data as Book[];
+        return booksCache;
+      }
 
-    // Desktop offline fallback to seeded local SQLite
-    const localBooks = await tryLocalBooks();
-    if (localBooks) {
-      booksCache = localBooks;
-      return booksCache;
-    }
+      // Desktop offline fallback to seeded local SQLite
+      const localBooks = await tryLocalBooks();
+      if (localBooks) {
+        booksCache = localBooks;
+        return booksCache;
+      }
 
-    if (error) throw error;
-    return [];
-  });
+      if (error) throw error;
+      return [];
+    },
+    signal,
+  );
 }
 
 export async function fetchBooksByTestament(
@@ -77,44 +84,50 @@ const ALLOWED_TRANSLATIONS = ["KJV", "BSB", "HebModern", "LEB", "CPDV"];
 export async function fetchTranslations(signal?: AbortSignal): Promise<Translation[]> {
   if (translationsCache) return translationsCache;
 
-  return dedupeInFlight("bible:translations", async () => {
-    let query = supabase
-      .from("translations")
-      .select("*")
-      .in("abbreviation", ALLOWED_TRANSLATIONS)
-      .order("abbreviation");
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    const rows = (data ?? []) as Translation[];
-    if (rows.length > 0) translationsCache = rows;
-    return rows;
-  });
+  return dedupeInFlight(
+    "bible:translations",
+    async (sharedSignal) => {
+      const { data, error } = await supabase
+        .from("translations")
+        .select("*")
+        .in("abbreviation", ALLOWED_TRANSLATIONS)
+        .order("abbreviation")
+        .abortSignal(sharedSignal);
+      if (error) throw error;
+      const rows = (data ?? []) as Translation[];
+      if (rows.length > 0) translationsCache = rows;
+      return rows;
+    },
+    signal,
+  );
 }
 
 export async function fetchChapters(bookId: number, signal?: AbortSignal): Promise<Chapter[]> {
   const cached = chaptersCache.get(bookId);
   if (cached) return cached;
 
-  return dedupeInFlight(`bible:chapters:${bookId}`, async () => {
-    const local = await tryLocalChapters(bookId);
-    if (local) {
-      chaptersCache.set(bookId, local);
-      return local;
-    }
+  return dedupeInFlight(
+    `bible:chapters:${bookId}`,
+    async (sharedSignal) => {
+      const local = await tryLocalChapters(bookId);
+      if (local) {
+        chaptersCache.set(bookId, local);
+        return local;
+      }
 
-    let query = supabase
-      .from("chapters")
-      .select("*")
-      .eq("book_id", bookId)
-      .order("number");
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    const rows = (data ?? []) as Chapter[];
-    if (rows.length > 0) chaptersCache.set(bookId, rows);
-    return rows;
-  });
+      const { data, error } = await supabase
+        .from("chapters")
+        .select("*")
+        .eq("book_id", bookId)
+        .order("number")
+        .abortSignal(sharedSignal);
+      if (error) throw error;
+      const rows = (data ?? []) as Chapter[];
+      if (rows.length > 0) chaptersCache.set(bookId, rows);
+      return rows;
+    },
+    signal,
+  );
 }
 
 /**
@@ -125,7 +138,7 @@ export async function fetchChaptersBatch(
   bookIds: number[],
   signal?: AbortSignal,
 ): Promise<Map<number, Chapter[]>> {
-  const uniqueIds = [...new Set(bookIds)];
+  const uniqueIds = [...new Set(bookIds)].sort((a, b) => a - b);
   const result = new Map<number, Chapter[]>();
   const missing: number[] = [];
 
@@ -137,32 +150,39 @@ export async function fetchChaptersBatch(
 
   if (missing.length === 0) return result;
 
-  const grouped = new Map<number, Chapter[]>();
-  let offset = 0;
+  const grouped = await dedupeInFlight(
+    `bible:chaptersBatch:${missing.join(",")}`,
+    async (sharedSignal) => {
+      const map = new Map<number, Chapter[]>();
+      let offset = 0;
 
-  while (true) {
-    let query = supabase
-      .from("chapters")
-      .select("*")
-      .in("book_id", missing)
-      .order("book_id")
-      .order("number")
-      .range(offset, offset + POSTGREST_PAGE_SIZE - 1);
-    if (signal) query = query.abortSignal(signal);
+      while (true) {
+        if (sharedSignal.aborted) break;
+        const { data, error } = await supabase
+          .from("chapters")
+          .select("*")
+          .in("book_id", missing)
+          .order("book_id")
+          .order("number")
+          .range(offset, offset + POSTGREST_PAGE_SIZE - 1)
+          .abortSignal(sharedSignal);
+        if (error) throw error;
+        const rows = (data ?? []) as Chapter[];
 
-    const { data, error } = await query;
-    if (error) throw error;
-    const rows = (data ?? []) as Chapter[];
+        for (const ch of rows) {
+          const list = map.get(ch.book_id);
+          if (list) list.push(ch);
+          else map.set(ch.book_id, [ch]);
+        }
 
-    for (const ch of rows) {
-      const list = grouped.get(ch.book_id);
-      if (list) list.push(ch);
-      else grouped.set(ch.book_id, [ch]);
-    }
+        if (rows.length < POSTGREST_PAGE_SIZE) break;
+        offset += POSTGREST_PAGE_SIZE;
+      }
 
-    if (rows.length < POSTGREST_PAGE_SIZE) break;
-    offset += POSTGREST_PAGE_SIZE;
-  }
+      return map;
+    },
+    signal,
+  );
 
   for (const [bookId, chaps] of grouped) {
     chaptersCache.set(bookId, chaps);
@@ -181,40 +201,43 @@ export async function fetchVerses(
   const cached = verseCache.get(key);
   if (cached) return cached;
 
-  return dedupeInFlight(`bible:verses:${key}`, async () => {
-    const local = await tryLocalVerses(chapterId, translationId);
-    if (local) {
-      verseCache.set(key, local);
-      return local;
-    }
+  return dedupeInFlight(
+    `bible:verses:${key}`,
+    async (sharedSignal) => {
+      const local = await tryLocalVerses(chapterId, translationId);
+      if (local) {
+        verseCache.set(key, local);
+        return local;
+      }
 
-    let query = supabase
-      .from("verses")
-      .select("*")
-      .eq("chapter_id", chapterId)
-      .eq("translation_id", translationId)
-      .order("number");
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    const verses = (data ?? []) as Verse[];
-    // Only cache non-empty results — an empty array could be a transient failure
-    if (verses.length > 0) verseCache.set(key, verses);
-    return verses;
-  });
+      const { data, error } = await supabase
+        .from("verses")
+        .select("*")
+        .eq("chapter_id", chapterId)
+        .eq("translation_id", translationId)
+        .order("number")
+        .abortSignal(sharedSignal);
+      if (error) throw error;
+      const verses = (data ?? []) as Verse[];
+      // Only cache non-empty results — an empty array could be a transient failure
+      if (verses.length > 0) verseCache.set(key, verses);
+      return verses;
+    },
+    signal,
+  );
 }
 
 /**
  * Fetches verses for many chapters in bounded, range-paginated batches.
- * Replaces 150 concurrent HTTP requests (Psalms) with ~3-8 batched queries
- * while guaranteeing zero silent truncation from PostgREST's 1,000-row cap.
+ * Checks desktop SQLite first when running in Tauri, then fetches remaining
+ * chapters from Supabase in 20-chapter paginated chunks (zero PostgREST truncation).
  */
 export async function fetchVersesBatch(
   chapterIds: number[],
   translationId: number,
   signal?: AbortSignal,
 ): Promise<Map<number, Verse[]>> {
-  const uniqueIds = [...new Set(chapterIds)];
+  const uniqueIds = [...new Set(chapterIds)].sort((a, b) => a - b);
   const result = new Map<number, Verse[]>();
   const missing: number[] = [];
 
@@ -226,52 +249,72 @@ export async function fetchVersesBatch(
 
   if (missing.length === 0) return result;
 
-  // Deduplicate identical batch requests (e.g. React StrictMode double-effects)
-  const batchKey = `bible:versesBatch:${translationId}:${missing.join(",")}`;
-  const fetched = await dedupeInFlight(batchKey, async () => {
-    const grouped = new Map<number, Verse[]>();
-
-    // Chunk chapter IDs so each request stays well within PostgREST payload/row limits
-    const chunks: number[][] = [];
-    for (let i = 0; i < missing.length; i += CHAPTER_BATCH_SIZE) {
-      chunks.push(missing.slice(i, i + CHAPTER_BATCH_SIZE));
-    }
-
-    await Promise.all(
-      chunks.map(async (chunk) => {
-        let offset = 0;
-        while (true) {
-          if (signal?.aborted) return;
-          let query = supabase
-            .from("verses")
-            .select("*")
-            .eq("translation_id", translationId)
-            .in("chapter_id", chunk)
-            .order("chapter_id")
-            .order("number")
-            .range(offset, offset + POSTGREST_PAGE_SIZE - 1);
-          if (signal) query = query.abortSignal(signal);
-
-          const { data, error } = await query;
-          if (error) throw error;
-          const rows = (data ?? []) as Verse[];
-
-          for (const v of rows) {
-            const list = grouped.get(v.chapter_id);
-            if (list) list.push(v);
-            else grouped.set(v.chapter_id, [v]);
-          }
-
-          if (rows.length < POSTGREST_PAGE_SIZE) break;
-          offset += POSTGREST_PAGE_SIZE;
-        }
-      }),
+  // On Tauri desktop, check local SQLite first for offline-downloaded chapters
+  let remoteMissing = missing;
+  if (isTauri()) {
+    const stillMissing: number[] = [];
+    const localChecks = await Promise.all(
+      missing.map(async (chId) => ({ chId, verses: await tryLocalVerses(chId, translationId) })),
     );
+    for (const { chId, verses } of localChecks) {
+      if (verses && verses.length > 0) {
+        verseCache.set(`${translationId}:${chId}`, verses);
+        result.set(chId, verses);
+      } else {
+        stillMissing.push(chId);
+      }
+    }
+    remoteMissing = stillMissing;
+  }
 
-    return grouped;
-  });
+  if (remoteMissing.length === 0) return result;
 
-  for (const chId of missing) {
+  const batchKey = `bible:versesBatch:${translationId}:${remoteMissing.join(",")}`;
+  const fetched = await dedupeInFlight(
+    batchKey,
+    async (sharedSignal) => {
+      const grouped = new Map<number, Verse[]>();
+
+      const chunks: number[][] = [];
+      for (let i = 0; i < remoteMissing.length; i += CHAPTER_BATCH_SIZE) {
+        chunks.push(remoteMissing.slice(i, i + CHAPTER_BATCH_SIZE));
+      }
+
+      await Promise.all(
+        chunks.map(async (chunk) => {
+          let offset = 0;
+          while (true) {
+            if (sharedSignal.aborted) return;
+            const { data, error } = await supabase
+              .from("verses")
+              .select("*")
+              .eq("translation_id", translationId)
+              .in("chapter_id", chunk)
+              .order("chapter_id")
+              .order("number")
+              .range(offset, offset + POSTGREST_PAGE_SIZE - 1)
+              .abortSignal(sharedSignal);
+            if (error) throw error;
+            const rows = (data ?? []) as Verse[];
+
+            for (const v of rows) {
+              const list = grouped.get(v.chapter_id);
+              if (list) list.push(v);
+              else grouped.set(v.chapter_id, [v]);
+            }
+
+            if (rows.length < POSTGREST_PAGE_SIZE) break;
+            offset += POSTGREST_PAGE_SIZE;
+          }
+        }),
+      );
+
+      return grouped;
+    },
+    signal,
+  );
+
+  for (const chId of remoteMissing) {
     const verses = fetched.get(chId) ?? [];
     if (verses.length > 0) {
       verseCache.set(`${translationId}:${chId}`, verses);
@@ -317,20 +360,23 @@ export async function fetchCrossReferencesForChapter(
   minVotes = 3,
   signal?: AbortSignal,
 ): Promise<CrossReference[]> {
-  return dedupeInFlight(`bible:crossrefs:${bookId}:${chapter}:${minVotes}`, async () => {
-    let query = supabase
-      .from("cross_references")
-      .select("*")
-      .eq("from_book_id", bookId)
-      .eq("from_chapter", chapter)
-      .gte("votes", minVotes)
-      .order("from_verse")
-      .order("votes", { ascending: false });
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as CrossReference[];
-  });
+  return dedupeInFlight(
+    `bible:crossrefs:${bookId}:${chapter}:${minVotes}`,
+    async (sharedSignal) => {
+      const { data, error } = await supabase
+        .from("cross_references")
+        .select("*")
+        .eq("from_book_id", bookId)
+        .eq("from_chapter", chapter)
+        .gte("votes", minVotes)
+        .order("from_verse")
+        .order("votes", { ascending: false })
+        .abortSignal(sharedSignal);
+      if (error) throw error;
+      return (data ?? []) as CrossReference[];
+    },
+    signal,
+  );
 }
 
 export async function fetchCrossReferences(

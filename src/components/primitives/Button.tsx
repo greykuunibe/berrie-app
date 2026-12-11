@@ -3,17 +3,10 @@ import { useState } from "react";
 import { Icon, Loader, Check, XMark } from "@Icons";
 import { AnimatePresence, motion } from "motion/react";
 
+import { variantStyles } from "./buttonStyles";
+
 const baseStyle =
   "inline-flex items-center cursor-pointer justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 font-medium text-sm transition-[color,transform]";
-
-export const variantStyles = {
-  primary:
-    "bg-surface-1 border border-border-gray-1 text-text-primary element-box-shadow",
-  secondary: "bg-surface-2 border border-border-gray-2 text-text-primary",
-  brand:
-    "brand-gradient border border-border-brand text-white element-box-shadow",
-  ghost: "bg-transparent border border-transparent text-text-primary hover:bg-surface-2",
-};
 
 const stateIcons = {
   success: Check,

@@ -4,17 +4,19 @@ import { useNotesStore } from "@/stores/notes.store";
 export function useNotes() {
   const store = useNotesStore();
 
-  // Auto-load notes on first use
+  // Auto-load notes on first use using live store snapshot
   useEffect(() => {
-    if (store.notes.length === 0 && !store.isLoadingNotes) {
-      store.loadNotes();
+    const state = useNotesStore.getState();
+    if (state.notes.length === 0 && !state.isLoadingNotes) {
+      void state.loadNotes();
     }
   }, []);
 
   // Auto-load blocks when a note is selected
   useEffect(() => {
-    if (store.currentNote && store.blocks.length === 0 && !store.isLoadingBlocks) {
-      store.loadBlocks(store.currentNote.id);
+    const state = useNotesStore.getState();
+    if (state.currentNote && state.blocks.length === 0 && !state.isLoadingBlocks) {
+      void state.loadBlocks(state.currentNote.id);
     }
   }, [store.currentNote]);
 

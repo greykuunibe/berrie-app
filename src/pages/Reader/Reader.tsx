@@ -153,21 +153,25 @@ export function Reader({ tabId, bookId }: ReaderProps) {
 
   useEffect(() => () => clearTimeout(scrollLockTimeout.current), []);
 
-  // Load commentary & cross-refs for active chapter (and reload cross-refs if translation changes)
+  // Load commentary or cross-refs ONLY when the right panel is open and showing that tab
   useEffect(() => {
-    if (!activeChapter || !stableChapters.length) return;
+    if (!panelOpen || !activeChapter || !stableChapters.length) return;
     const chapter = stableChapters.find((c) => c.number === activeChapter);
     if (!chapter) return;
 
-    void (async () => {
-      if (!hasCommentaries) await loadCommentaries();
-      await loadCommentaryForChapter(chapter.id);
-      if (book) void loadCrossRefsForChapter(book.id, activeChapter);
-    })();
+    if (activeTab === "commentary") {
+      void (async () => {
+        if (!hasCommentaries) await loadCommentaries();
+        await loadCommentaryForChapter(chapter.id);
+      })();
+    } else if (activeTab === "concordance" && book) {
+      void loadCrossRefsForChapter(book.id, activeChapter);
+    }
   }, [
+    panelOpen,
+    activeTab,
     activeChapter,
     stableChapters,
-    panelOpen,
     book,
     activeTranslation?.id,
     hasCommentaries,
@@ -176,15 +180,30 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     loadCrossRefsForChapter,
   ]);
 
-  // Cache-only prefetch for adjacent chapters (never clobbers active chapter UI state)
+  // Cache-only prefetch for adjacent chapters — gated to the active resource tab
   useEffect(() => {
-    if (!activeChapter || !stableChapters.length) return;
+    if (!panelOpen || !activeChapter || !stableChapters.length) return;
+    if (activeTab !== "commentary" && activeTab !== "concordance") return;
+
     [activeChapter - 1, activeChapter + 1].forEach((n) => {
       const ch = stableChapters.find((c) => c.number === n);
-      if (ch) prefetchCommentaryForChapter(ch.id);
-      if (book && ch) prefetchCrossRefsForChapter(book.id, n);
+      if (!ch) return;
+      if (activeTab === "commentary") {
+        prefetchCommentaryForChapter(ch.id);
+      } else if (activeTab === "concordance" && book) {
+        prefetchCrossRefsForChapter(book.id, n);
+      }
     });
-  }, [activeChapter, stableChapters, book, activeTranslation?.id, prefetchCommentaryForChapter, prefetchCrossRefsForChapter]);
+  }, [
+    panelOpen,
+    activeTab,
+    activeChapter,
+    stableChapters,
+    book,
+    activeTranslation?.id,
+    prefetchCommentaryForChapter,
+    prefetchCrossRefsForChapter,
+  ]);
 
   // Ensure the book and its chapters are selected/loaded
   useEffect(() => {

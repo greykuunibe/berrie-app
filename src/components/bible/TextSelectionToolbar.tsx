@@ -3,30 +3,15 @@ import { Button } from "@components/primitives";
 import { Icon } from "@components/primitives/Icons";
 import { CopyOutline, ShareOutline, AddNoteOutline, Upload } from "@Icons";
 import { toast } from "@/lib/toast";
-
-// ── 9-color palette + white (default/clear) ───────────────────────────────────
-
-export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";
-
-export const HIGHLIGHT_COLORS: Record<HighlightColor, { bg: string; border: string }> = {
-  yellow: { bg: "#FEF999", border: "#F4EE93" },
-  green:  { bg: "#DEFFC6", border: "#D1F6B5" },
-  blue:   { bg: "#C8DDF8", border: "#A8C8F0" },
-  pink:   { bg: "#FFD6E7", border: "#F5B3CC" },
-  purple: { bg: "#C2C4FF", border: "#B6B8FC" },
-};
+import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_ORDER, type HighlightColor } from "./highlight";
 
 const WHITE_SWATCH = { bg: "#FFFFFF", border: "#E7E5E4" };
-
-const COLOR_ORDER: HighlightColor[] = ["yellow", "green", "blue", "pink", "purple"];
-
-export const SELECTED_BG = "#C8DDF8";
-
 
 // ── TextSelectionToolbar ──────────────────────────────────────────────────────
 
 export interface TextSelectionToolbarProps {
   activeColor?: HighlightColor | null;
+  selectedText?: string;
   onHighlight: (color: HighlightColor | null) => void;
   onSaveNote: (text: string) => void;
   onClose: () => void;
@@ -34,12 +19,15 @@ export interface TextSelectionToolbarProps {
 
 export function TextSelectionToolbar({
   activeColor,
+  selectedText,
   onHighlight,
   onSaveNote,
   onClose,
 }: TextSelectionToolbarProps) {
   const [noteText, setNoteText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const getText = () => selectedText ?? window.getSelection()?.toString() ?? "";
 
   return (
     <div className="relative w-fit">
@@ -50,16 +38,29 @@ export function TextSelectionToolbar({
         {/* ── Actions row ── */}
         <div className="flex items-center justify-between gap-2 px-2 pt-2">
           {[
-            { icon: AddNoteOutline, label: "Save", action: () => {
-              const text = window.getSelection()?.toString() ?? "";
-              if (text) { onSaveNote(text); toast.success("Saved to notes"); }
-              onClose();
-            }},
-            { icon: CopyOutline, label: "Copy", action: () => {
-              const text = window.getSelection()?.toString() ?? "";
-              if (text) navigator.clipboard.writeText(text).then(() => toast.success("Copied")).catch(() => toast.error("Failed to copy"));
-              onClose();
-            }},
+            {
+              icon: AddNoteOutline,
+              label: "Save",
+              action: () => {
+                const text = getText().trim();
+                if (text) onSaveNote(text);
+                else onClose();
+              },
+            },
+            {
+              icon: CopyOutline,
+              label: "Copy",
+              action: () => {
+                const text = getText();
+                if (text) {
+                  navigator.clipboard
+                    .writeText(text)
+                    .then(() => toast.success("Copied to clipboard"))
+                    .catch(() => toast.error("Failed to copy"));
+                }
+                onClose();
+              },
+            },
             { icon: ShareOutline, label: "Share", action: onClose },
           ].map(({ icon, label, action }) => (
             <button
@@ -88,7 +89,7 @@ export function TextSelectionToolbar({
               outlineOffset: activeColor === null ? 1 : undefined,
             }}
           />
-          {COLOR_ORDER.map((c) => {
+          {HIGHLIGHT_COLOR_ORDER.map((c) => {
             const { bg, border } = HIGHLIGHT_COLORS[c];
             return (
               <button
@@ -157,4 +158,3 @@ export function TextSelectionToolbar({
     </div>
   );
 }
-
