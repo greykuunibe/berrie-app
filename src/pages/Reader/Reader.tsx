@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { AnimatePresence, motion } from "motion/react";
 import { useBibleBootstrap } from "@/hooks/useBible";
@@ -81,6 +81,9 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const visibleChapters = useRef<Set<number>>(new Set());
   const [activeChapter, setActiveChapter] = useState<number>(Number(chParam));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isScrollingProgrammatically = useRef(false);
+  const scrollCleanupRef = useRef<(() => void) | null>(null);
+  const pendingInitialScrollRef = useRef<number | null>(null);
 
   // Scoped per-Reader compare scroll controller (replaces global mutable refs)
   const [scrollSync] = useState<CompareScrollController>(() => createCompareScrollSync());
@@ -116,12 +119,19 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   }, [commentaryVerseRanges]);
 
   useEffect(() => {
-    if (topmostCommentaryVerse == null || !panelOpen) return;
+    if (
+      topmostCommentaryVerse == null ||
+      !panelOpen ||
+      activeTab !== "commentary" ||
+      isScrollingProgrammatically.current
+    ) {
+      return;
+    }
     const el = scrollContainerRef.current?.querySelector(
       `[data-chapter="${activeChapter}"][data-verse="${topmostCommentaryVerse}"]`,
     ) as HTMLElement | null;
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [topmostCommentaryVerse, panelOpen, activeChapter]);
+  }, [topmostCommentaryVerse, panelOpen, activeTab, activeChapter]);
 
   const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
@@ -148,10 +158,47 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const prefetchCrossRefsForChapter = useResourcesStore((s) => s.prefetchCrossRefsForChapter);
   const loadAnnotationBook = useAnnotationStore((s) => s.loadBook);
 
-  const isScrollingProgrammatically = useRef(false);
-  const scrollLockTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearProgrammaticScroll = useCallback(() => {
+    scrollCleanupRef.current?.();
+    scrollCleanupRef.current = null;
+    isScrollingProgrammatically.current = false;
+  }, []);
 
-  useEffect(() => () => clearTimeout(scrollLockTimeout.current), []);
+  useEffect(() => clearProgrammaticScroll, [clearProgrammaticScroll]);
+
+  const lockProgrammaticScroll = useCallback((container: HTMLDivElement) => {
+    scrollCleanupRef.current?.();
+    isScrollingProgrammatically.current = true;
+
+    let rafId = 0;
+    const unlock = () => {
+      clearTimeout(timeoutId);
+      container.removeEventListener("scrollend", onScrollEnd);
+      container.removeEventListener("wheel", unlock);
+      container.removeEventListener("touchstart", unlock);
+      if (rafId) cancelAnimationFrame(rafId);
+      scrollCleanupRef.current = null;
+      isScrollingProgrammatically.current = false;
+    };
+
+    const onScrollEnd = () => {
+      rafId = requestAnimationFrame(unlock);
+    };
+
+    // Safety fallback in case scrollend doesn't fire
+    const timeoutId = setTimeout(unlock, 1500);
+    container.addEventListener("scrollend", onScrollEnd, { once: true });
+    container.addEventListener("wheel", unlock, { once: true, passive: true });
+    container.addEventListener("touchstart", unlock, { once: true, passive: true });
+
+    scrollCleanupRef.current = () => {
+      clearTimeout(timeoutId);
+      container.removeEventListener("scrollend", onScrollEnd);
+      container.removeEventListener("wheel", unlock);
+      container.removeEventListener("touchstart", unlock);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   // Load commentary or cross-refs ONLY when the right panel is open and showing that tab
   useEffect(() => {
@@ -245,17 +292,11 @@ export function Reader({ tabId, bookId }: ReaderProps) {
         }
 
         const target = Number(bookId ? localStorage.getItem(posKey(bookId)) ?? "1" : "1");
+        if (sorted.length > 0) {
+          pendingInitialScrollRef.current = target;
+          isScrollingProgrammatically.current = true;
+        }
         setActiveChapter(target);
-        setTimeout(() => {
-          if (cancelled) return;
-          const el = chapterRefs.current.get(target);
-          if (!el) return;
-          if (target === 1) {
-            scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-          } else {
-            el.scrollIntoView({ behavior: "smooth" });
-          }
-        }, 50);
       })
       .catch((err) => {
         if (cancelled || controller.signal.aborted) return;
@@ -276,6 +317,40 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     if (tabId) updateTabParams(tabId, { chapter: String(activeChapter) });
   }, [bookId, tabId, activeChapter, updateTabParams]);
 
+  // Restore saved chapter position synchronously after verses commit so IntersectionObserver sees the target chapter
+  useLayoutEffect(() => {
+    if (allChapterVerses.length === 0) return;
+    const target = pendingInitialScrollRef.current;
+    if (target == null) return;
+
+    const container = scrollContainerRef.current;
+    const el = chapterRefs.current.get(target);
+    if (container && el) {
+      if (target === 1) {
+        container.scrollTop = 0;
+      } else {
+        const containerTop = container.getBoundingClientRect().top;
+        const elTop = el.getBoundingClientRect().top;
+        const rawTarget = container.scrollTop + (elTop - containerTop) - 32;
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        container.scrollTop = Math.max(0, Math.min(rawTarget, maxScroll));
+      }
+    }
+
+    scrollCleanupRef.current?.();
+    const rafId = requestAnimationFrame(() => {
+      pendingInitialScrollRef.current = null;
+      scrollCleanupRef.current = null;
+      isScrollingProgrammatically.current = false;
+    });
+    scrollCleanupRef.current = () => cancelAnimationFrame(rafId);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      scrollCleanupRef.current = null;
+    };
+  }, [allChapterVerses]);
+
   // Single shared IntersectionObserver tracking topmost visible chapter (replaces N observers)
   useEffect(() => {
     if (allChapterVerses.length === 0) return;
@@ -295,65 +370,86 @@ export function Reader({ tabId, bookId }: ReaderProps) {
       { root: scrollContainerRef.current, threshold: 0.01 },
     );
 
+    const visibleSet = visibleChapters.current;
     chapterRefs.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      visibleSet.clear();
+    };
   }, [allChapterVerses.length]);
-
-  const chapterAtTop = useCallback((): number | null => {
-    const container = scrollContainerRef.current;
-    if (!container) return null;
-    const containerTop = container.getBoundingClientRect().top;
-    let best: number | null = null;
-    let bestDist = Infinity;
-    chapterRefs.current.forEach((el, chNum) => {
-      const dist = Math.abs(el.getBoundingClientRect().top - containerTop);
-      if (dist < bestDist) { bestDist = dist; best = chNum; }
-    });
-    return best;
-  }, []);
 
   const scrollToChapter = useCallback(
     (n: number) => {
-      isScrollingProgrammatically.current = true;
-      clearTimeout(scrollLockTimeout.current);
-
       const container = scrollContainerRef.current;
       const el = chapterRefs.current.get(n);
       if (!container || !el) return;
 
-      if (n === 1) {
-        container.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        const containerTop = container.getBoundingClientRect().top;
-        const elTop = el.getBoundingClientRect().top;
-        const target = container.scrollTop + (elTop - containerTop) - 32;
-        container.scrollTo({ top: target, behavior: "smooth" });
-      }
+      pendingInitialScrollRef.current = null;
+
+      const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      const rawTarget =
+        n === 1
+          ? 0
+          : container.scrollTop +
+            (el.getBoundingClientRect().top - container.getBoundingClientRect().top) -
+            32;
+      const clampedTarget = Math.max(0, Math.min(rawTarget, maxScroll));
+
       setActiveChapter(n);
 
-      scrollLockTimeout.current = setTimeout(() => {
-        setActiveChapter(chapterAtTop() ?? n);
-        isScrollingProgrammatically.current = false;
-      }, 1000);
+      if (Math.abs(container.scrollTop - clampedTarget) < 1) {
+        clearProgrammaticScroll();
+        return;
+      }
+
+      lockProgrammaticScroll(container);
+      container.scrollTo({ top: clampedTarget, behavior: "smooth" });
     },
-    [chapterAtTop],
+    [clearProgrammaticScroll, lockProgrammaticScroll],
   );
 
   const scrollToVerse = useCallback(
     (chapter: number, verse: number, match?: { query: string; start: number; end: number }) => {
-      scrollToChapter(chapter);
       if (match) {
         setSearchMatch({ query: match.query, chapter, verse, start: match.start, end: match.end });
       }
-      if (verse <= 1) return;
-      setTimeout(() => {
-        const el = scrollContainerRef.current?.querySelector(
-          `[data-chapter="${chapter}"][data-verse="${verse}"]`,
-        ) as HTMLElement | null;
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 80);
+      if (verse <= 1) {
+        scrollToChapter(chapter);
+        return;
+      }
+
+      const container = scrollContainerRef.current;
+      const verseEl = container?.querySelector(
+        `[data-chapter="${chapter}"][data-verse="${verse}"]`,
+      ) as HTMLElement | null;
+
+      if (!container || !verseEl) {
+        scrollToChapter(chapter);
+        return;
+      }
+
+      pendingInitialScrollRef.current = null;
+
+      const containerRect = container.getBoundingClientRect();
+      const verseRect = verseEl.getBoundingClientRect();
+      const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      const rawTarget =
+        container.scrollTop +
+        (verseRect.top - containerRect.top) -
+        (containerRect.height - verseRect.height) / 2;
+      const clampedTarget = Math.max(0, Math.min(rawTarget, maxScroll));
+
+      setActiveChapter(chapter);
+
+      if (Math.abs(container.scrollTop - clampedTarget) < 1) {
+        clearProgrammaticScroll();
+        return;
+      }
+
+      lockProgrammaticScroll(container);
+      container.scrollTo({ top: clampedTarget, behavior: "smooth" });
     },
-    [scrollToChapter],
+    [scrollToChapter, clearProgrammaticScroll, lockProgrammaticScroll],
   );
 
   const setReaderUI = useReaderUIStore((s) => s.setReaderUI);
@@ -468,7 +564,6 @@ export function Reader({ tabId, bookId }: ReaderProps) {
                   key={chapter.id}
                   data-chapter-num={chapter.number}
                   className="scroll-mt-8"
-                  style={{ contentVisibility: "auto", containIntrinsicSize: "auto 900px" }}
                   ref={(el) => {
                     if (el) chapterRefs.current.set(chapter.number, el);
                     else chapterRefs.current.delete(chapter.number);

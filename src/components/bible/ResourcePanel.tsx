@@ -785,10 +785,7 @@ function CompareContent() {
       {chapters.map((chapter) => {
         const verses = versesByChapterId.get(chapter.id);
         return (
-          <div
-            key={chapter.id}
-            style={{ contentVisibility: "auto", containIntrinsicSize: "auto 900px" }}
-          >
+          <div key={chapter.id}>
             <ChapterBlock
               bookId={currentBook.id}
               chapterNumber={chapter.number}
