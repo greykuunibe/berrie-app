@@ -265,7 +265,7 @@ function transformCommentaryHtml(html: string): string {
 
     const surroundingText = `${text.slice(0, quote.index)} ${text.slice(quote.index + quote[0].length)}`
       .replace(reference[1].replace(/<[^>]+>/g, ""), "")
-      .replace(/[\s,.;:()\[\]–—-]/g, "");
+      .replace(/[\s,.;:()[\]–—-]/g, "");
     if (surroundingText) return match;
 
     const classAttr = attrs.match(/\sclass=(["'])(.*?)\1/i);
