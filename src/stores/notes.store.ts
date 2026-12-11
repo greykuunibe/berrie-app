@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { supabase } from "@/lib/supabase";
 import type { Note, NoteBlock, NoteBlockType } from "@/types";
 import {
   fetchNotes,
@@ -36,12 +37,15 @@ interface NotesStore {
   }) => Promise<NoteBlock | null>;
   updateBlock: (
     id: string,
-    updates: Partial<Pick<NoteBlock, "content" | "position" | "type">>
+    updates: Partial<Pick<NoteBlock, "content" | "position" | "type">>,
   ) => Promise<void>;
   deleteBlock: (id: string) => Promise<void>;
   reorderBlocks: (blocks: Array<{ id: string; position: number }>) => Promise<void>;
+  reset: () => void;
   clearError: () => void;
 }
+
+let blocksReqSeq = 0;
 
 export const useNotesStore = create<NotesStore>((set, get) => ({
   notes: [],
@@ -50,6 +54,18 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
   isLoadingNotes: false,
   isLoadingBlocks: false,
   error: null,
+
+  reset: () => {
+    blocksReqSeq++;
+    set({
+      notes: [],
+      currentNote: null,
+      blocks: [],
+      isLoadingNotes: false,
+      isLoadingBlocks: false,
+      error: null,
+    });
+  },
 
   loadNotes: async () => {
     if (get().isLoadingNotes) return;
@@ -63,11 +79,14 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
   },
 
   loadBlocks: async (noteId: string) => {
+    const reqId = ++blocksReqSeq;
     set({ isLoadingBlocks: true, error: null });
     try {
       const blocks = await fetchNoteBlocks(noteId);
+      if (reqId !== blocksReqSeq) return;
       set({ blocks, isLoadingBlocks: false });
     } catch (err) {
+      if (reqId !== blocksReqSeq) return;
       set({ error: (err as Error).message, isLoadingBlocks: false });
     }
   },
@@ -108,7 +127,10 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
     }
   },
 
-  selectNote: (note) => set({ currentNote: note, blocks: [] }),
+  selectNote: (note) => {
+    blocksReqSeq++;
+    set({ currentNote: note, blocks: [] });
+  },
 
   createBlock: async (block) => {
     try {
@@ -143,20 +165,32 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
     }
   },
 
-  reorderBlocks: async (blocks) => {
-    // Optimistic update first
-    const ordered = [...get().blocks].sort((a, b) => {
-      const posA = blocks.find((b) => b.id === a.id)?.position ?? a.position;
-      const posB = blocks.find((b) => b.id === b.id)?.position ?? b.position;
-      return posA - posB;
-    });
-    set({ blocks: ordered });
+  reorderBlocks: async (updates) => {
+    const previous = get().blocks;
+    const posById = new Map(updates.map((item) => [item.id, item.position]));
+
+    // Optimistically apply new positions and sort in O(N log N)
+    const ordered = previous
+      .map((blk) => {
+        const nextPos = posById.get(blk.id);
+        return nextPos !== undefined ? { ...blk, position: nextPos } : blk;
+      })
+      .sort((a, b) => a.position - b.position);
+
+    set({ blocks: ordered, error: null });
     try {
-      await reorderBlocksService(blocks);
+      await reorderBlocksService(updates);
     } catch (err) {
-      set({ error: (err as Error).message });
+      // Roll back optimistic reorder on persistence failure
+      set({ blocks: previous, error: (err as Error).message });
     }
   },
 
   clearError: () => set({ error: null }),
 }));
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === "SIGNED_OUT") {
+    useNotesStore.getState().reset();
+  }
+});

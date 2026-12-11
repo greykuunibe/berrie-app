@@ -13,13 +13,20 @@ export interface VerseSearchResult {
 export async function searchVerses(
   query: string,
   translation = "KJV",
-  limit = 20
+  limit = 20,
+  signal?: AbortSignal,
 ): Promise<VerseSearchResult[]> {
-  const { data, error } = await supabase.rpc("search_verses", {
-    query,
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  let call = supabase.rpc("search_verses", {
+    query: trimmed,
     translation,
     lim: limit,
   });
+  if (signal) call = call.abortSignal(signal);
+
+  const { data, error } = await call;
   if (error) throw error;
-  return data ?? [];
+  return (data ?? []) as VerseSearchResult[];
 }

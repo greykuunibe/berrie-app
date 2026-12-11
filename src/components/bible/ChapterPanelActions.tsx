@@ -19,7 +19,9 @@ function TranslationMenu({
   onClose: () => void;
   pos: { top: number; right: number };
 }) {
-  const { isTranslationLocal, downloadTranslation, removeTranslation } = useResourcesStore();
+  const localTranslationIds = useResourcesStore((s) => s.localTranslationIds);
+  const downloadTranslation = useResourcesStore((s) => s.downloadTranslation);
+  const removeTranslation = useResourcesStore((s) => s.removeTranslation);
   return createPortal(
     <>
       <div className="fixed inset-0 z-1000" onClick={onClose} />
@@ -38,7 +40,7 @@ function TranslationMenu({
             title={t.title}
             subtitle={t.license ?? undefined}
             isSelected={t.id === selectedId}
-            isLocal={isTranslationLocal(t.id)}
+            isLocal={localTranslationIds.includes(t.id)}
             onSelect={() => { onSelect(t.id); onClose(); }}
             onDownload={() => downloadTranslation(t.id)}
             onRemove={() => removeTranslation(t.id)}

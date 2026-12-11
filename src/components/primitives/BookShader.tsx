@@ -62,7 +62,8 @@ function rgbToHex(r: number, g: number, b: number): string {
 
 export function bookShaderAccentColor(bookOrder: number): string {
   const idx = ((bookOrder - 1) % VARIANTS.length + VARIANTS.length) % VARIANTS.length;
-  const [r, g, b] = VARIANTS[idx].colors[2] ?? VARIANTS[idx].colors[0] ?? [1, 1, 1];
+  const colors = VARIANTS[idx]?.colors;
+  const [r, g, b] = colors?.[2] ?? colors?.[0] ?? [1, 1, 1];
   return rgbToHex(r, g, b);
 }
 

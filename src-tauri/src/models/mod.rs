@@ -39,6 +39,14 @@ pub struct Verse {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSearchResult {
+    pub verses: Vec<Verse>,
+    pub note_ids: Vec<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Note {
     pub id: String,
     pub user_id: String,
@@ -48,6 +56,7 @@ pub struct Note {
     pub updated_at: String,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct NoteBlock {
     pub id: String,

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { AnimatePresence, motion } from "motion/react";
-import { useBible } from "@/hooks/useBible";
-import { fetchVerses } from "@/lib/bible.service";
+import { useBibleBootstrap } from "@/hooks/useBible";
+import { useBibleStore } from "@/stores/bible.store";
+import { fetchBookVerses } from "@/lib/bible.service";
 import { ChapterBlock, ReaderLeftPanel, ResourcesPanelContent, ResourcesPanelActions, ChapterPanelActions } from "@components/bible";
 import { ConnectionError } from "@components/primitives";
 import { useResourcesStore } from "@/stores/resources.store";
-import { registerMainScroll, onMainScroll } from "@/lib/compare-scroll-sync";
+import { createCompareScrollSync, type CompareScrollController } from "@/lib/compare-scroll-sync";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useReaderUIStore } from "@/stores/readerUI.store";
@@ -27,77 +28,116 @@ interface ReaderProps {
 }
 
 export function Reader({ tabId, bookId }: ReaderProps) {
-  const savedChapter = bookId ? localStorage.getItem(`berrie-pos-${bookId}`) : null;
+  useBibleBootstrap();
+
+  const savedChapter = bookId ? localStorage.getItem(posKey(bookId)) : null;
   const chParam = savedChapter ?? "1";
+  const numericBookId = Number(bookId);
 
   const updateTabParams = useTabsStore((s) => s.updateTabParams);
   const openTab = useTabsStore((s) => s.openTab);
 
-  const { books, chapters, currentBook, activeTranslation, selectBook } =
-    useBible();
+  // Granular Bible store selectors (instead of subscribing to the entire store)
+  const books = useBibleStore((s) => s.books);
+  const chapters = useBibleStore((s) => s.chapters);
+  const currentBook = useBibleStore((s) => s.currentBook);
+  const activeTranslation = useBibleStore((s) => s.activeTranslation);
+  const selectBook = useBibleStore((s) => s.selectBook);
+  const loadChapters = useBibleStore((s) => s.loadChapters);
 
-  const [allChapterVerses, setAllChapterVerses] = useState<ChapterVerses[]>([]);
-  const [isLoadingAll, setIsLoadingAll] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [searchMatch, setSearchMatch] = useState<{ query: string; chapter: number; verse: number; start: number; end: number } | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [searchMatch, setSearchMatch] = useState<{
+    query: string;
+    chapter: number;
+    verse: number;
+    start: number;
+    end: number;
+  } | null>(null);
 
-  // Never clears during transitions — bridges the window where the store resets chapters to []
-  const [stableChapters, setStableChapters] = useState<Chapter[]>([]);
-  useEffect(() => {
-    if (chapters.length > 0 && chapters[0]?.book_id === Number(bookId)) {
-      setStableChapters(chapters);
-    }
-  }, [chapters]);
+  const stableChapters = useMemo(
+    () => (chapters.length > 0 && chapters[0]?.book_id === numericBookId ? chapters : []),
+    [chapters, numericBookId],
+  );
+
+  const expectedVerseKey =
+    stableChapters.length > 0 && activeTranslation
+      ? `${numericBookId}:${activeTranslation.id}:${stableChapters.length}:${retryNonce}`
+      : null;
+
+  const [verseLoad, setVerseLoad] = useState<{
+    key: string | null;
+    data: ChapterVerses[];
+    error: boolean;
+  }>({ key: null, data: [], error: false });
+
+  const allChapterVerses = useMemo(
+    () => (verseLoad.key === expectedVerseKey ? verseLoad.data : []),
+    [verseLoad, expectedVerseKey],
+  );
+  const loadError = verseLoad.key === expectedVerseKey && verseLoad.error;
+  const isLoadingAll = !expectedVerseKey || verseLoad.key !== expectedVerseKey;
 
   const chapterRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const visibleChapters = useRef<Set<number>>(new Set());
   const [activeChapter, setActiveChapter] = useState<number>(Number(chParam));
-  // Ref to the inner scroll container (not main — Reader owns its own scroll)
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const panelOpen    = useSidePanelStore((s) => s.content !== null);
-  const closePanel   = useSidePanelStore((s) => s.close);
-  const _commentaryVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
-  const commentaryVerseRanges = panelOpen ? _commentaryVerseRanges : EMPTY_VERSE_RANGES;
+
+  // Scoped per-Reader compare scroll controller (replaces global mutable refs)
+  const [scrollSync] = useState<CompareScrollController>(() => createCompareScrollSync());
+  useEffect(() => () => scrollSync.dispose(), [scrollSync]);
+
+  const panelOpen = useSidePanelStore((s) => s.content !== null);
+  const closePanel = useSidePanelStore((s) => s.close);
+  const rawCommentaryVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
+  const commentaryVerseRanges = panelOpen ? rawCommentaryVerseRanges : EMPTY_VERSE_RANGES;
   const activeTab = useResourcesStore((s) => s.activeTab);
   const dimCenter = panelOpen && activeTab === "compare";
+
   // Register main scroll container + bidirectional compare sync
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    registerMainScroll(container);
-    return () => registerMainScroll(null);
-  }, []);
+    scrollSync.registerMainScroll(container);
+    return () => scrollSync.registerMainScroll(null);
+  }, [scrollSync]);
 
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container || !panelOpen || activeTab !== "compare") return;
-    const handler = () => onMainScroll();
+    const handler = () => scrollSync.onMainScroll();
     container.addEventListener("scroll", handler, { passive: true });
     return () => container.removeEventListener("scroll", handler);
-  }, [panelOpen, activeTab]);
+  }, [panelOpen, activeTab, scrollSync]);
 
-  // Sync chapter content scroll when commentary verse ranges change — scroll to topmost visible entry
+  // Derive scalar topmost verse so we don't JSON.stringify inside a useEffect dependency array
+  const topmostCommentaryVerse = useMemo(() => {
+    if (!commentaryVerseRanges.length) return null;
+    return commentaryVerseRanges.reduce((min, r) => (r.from < min ? r.from : min), commentaryVerseRanges[0].from);
+  }, [commentaryVerseRanges]);
+
   useEffect(() => {
-    if (!commentaryVerseRanges.length || !panelOpen) return;
-    const topmost = commentaryVerseRanges.reduce((a, b) => a.from <= b.from ? a : b);
+    if (topmostCommentaryVerse == null || !panelOpen) return;
     const el = scrollContainerRef.current?.querySelector(
-      `[data-chapter="${activeChapter}"][data-verse="${topmost.from}"]`
+      `[data-chapter="${activeChapter}"][data-verse="${topmostCommentaryVerse}"]`,
     ) as HTMLElement | null;
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [JSON.stringify(commentaryVerseRanges)]);
-  const leftPanelOpen  = useReaderUIStore((s) => s.leftPanelOpen);
-  const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
-  const isCompact      = !useMediaQuery("(min-width: 1024px)");
-  const containerPx    = panelOpen ? "3rem" : "6rem";
+  }, [topmostCommentaryVerse, panelOpen, activeChapter]);
 
-  // Auto-close both panels when viewport shrinks below desktop breakpoint
+  const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
+  const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
+  const isCompact = !useMediaQuery("(min-width: 1024px)");
+  const containerPx = panelOpen ? "3rem" : "6rem";
+
   useEffect(() => {
     if (!isCompact) return;
-    if (leftPanelOpen) toggleLeftPanel();
+    if (useReaderUIStore.getState().leftPanelOpen) toggleLeftPanel();
     closePanel();
-  }, [isCompact]);
+  }, [isCompact, toggleLeftPanel, closePanel]);
 
-  const book = books.find((b) => b.id === Number(bookId));
+  const book = useMemo(
+    () => books.find((b) => b.id === numericBookId),
+    [books, numericBookId],
+  );
 
   // ── Resource loading ─────────────────────────────────────────────────────────
   const loadCommentaries = useResourcesStore((s) => s.loadCommentaries);
@@ -106,101 +146,83 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const hasCommentaries = useResourcesStore((s) => s.commentaries.length > 0);
   const loadCrossRefsForChapter = useResourcesStore((s) => s.loadCrossRefsForChapter);
   const prefetchCrossRefsForChapter = useResourcesStore((s) => s.prefetchCrossRefsForChapter);
-  const loadAnnotationChapter = useAnnotationStore((s) => s.loadChapter);
+  const loadAnnotationBook = useAnnotationStore((s) => s.loadBook);
 
-  const stableChaptersRef = useRef(stableChapters);
-  stableChaptersRef.current = stableChapters;
-  // Track the last chapter ID we triggered a load for to avoid duplicate concurrent fetches (B2)
-  const lastCommentaryChapterRef = useRef<number | null>(null);
-  // Suppress IntersectionObserver updates during programmatic scrolls
   const isScrollingProgrammatically = useRef(false);
   const scrollLockTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  async function loadCommentaryForActive() {
-    if (!activeChapter) return;
-    const chapter = stableChaptersRef.current.find((c) => c.number === activeChapter);
+  useEffect(() => () => clearTimeout(scrollLockTimeout.current), []);
+
+  // Load commentary & cross-refs for active chapter (and reload cross-refs if translation changes)
+  useEffect(() => {
+    if (!activeChapter || !stableChapters.length) return;
+    const chapter = stableChapters.find((c) => c.number === activeChapter);
     if (!chapter) return;
-    if (lastCommentaryChapterRef.current === chapter.id) return;
-    lastCommentaryChapterRef.current = chapter.id;
-    try {
+
+    void (async () => {
       if (!hasCommentaries) await loadCommentaries();
       await loadCommentaryForChapter(chapter.id);
       if (book) void loadCrossRefsForChapter(book.id, activeChapter);
-    } finally {
-      lastCommentaryChapterRef.current = null;
-    }
-  }
+    })();
+  }, [
+    activeChapter,
+    stableChapters,
+    panelOpen,
+    book,
+    activeTranslation?.id,
+    hasCommentaries,
+    loadCommentaries,
+    loadCommentaryForChapter,
+    loadCrossRefsForChapter,
+  ]);
 
-  // Fire when stableChapters first become available (initial load)
-  useEffect(() => {
-    if (stableChapters.length) loadCommentaryForActive();
-  }, [stableChapters.length]);
-
-  // Re-trigger when the resources panel opens so it always shows fresh data
-  useEffect(() => {
-    if (panelOpen && stableChapters.length) {
-      lastCommentaryChapterRef.current = null;
-      loadCommentaryForActive();
-    }
-  }, [panelOpen]);
-
-  // Fire when the user scrolls to a different chapter
-  useEffect(() => {
-    if (stableChapters.length) loadCommentaryForActive();
-  }, [activeChapter]);
-
-  // Prefetch adjacent chapters so commentary is ready before the user scrolls there
+  // Cache-only prefetch for adjacent chapters (never clobbers active chapter UI state)
   useEffect(() => {
     if (!activeChapter || !stableChapters.length) return;
-    [activeChapter - 1, activeChapter + 1].forEach(n => {
-      const ch = stableChaptersRef.current.find(c => c.number === n);
+    [activeChapter - 1, activeChapter + 1].forEach((n) => {
+      const ch = stableChapters.find((c) => c.number === n);
       if (ch) prefetchCommentaryForChapter(ch.id);
-      if (book) prefetchCrossRefsForChapter(book.id, n);
+      if (book && ch) prefetchCrossRefsForChapter(book.id, n);
     });
-  }, [activeChapter]);
+  }, [activeChapter, stableChapters, book, activeTranslation?.id, prefetchCommentaryForChapter, prefetchCrossRefsForChapter]);
 
-  // Select the book when landing on this route
+  // Ensure the book and its chapters are selected/loaded
   useEffect(() => {
-    if (book && currentBook?.id !== book.id) selectBook(book);
-  }, [book?.id]);
+    if (!book) return;
+    if (currentBook?.id !== book.id) {
+      selectBook(book);
+    }
+    if (chapters.length === 0 || chapters[0]?.book_id !== book.id) {
+      void loadChapters(book.id);
+    }
+  }, [book, currentBook?.id, chapters, selectBook, loadChapters]);
 
-  // Reset stale verse data when the book changes — stableChapters is intentionally NOT cleared
+  // Clear DOM refs when book changes
   useEffect(() => {
-    setAllChapterVerses([]);
-    setIsLoadingAll(true);
     visibleChapters.current.clear();
     chapterRefs.current.clear();
   }, [bookId]);
 
-  // Load ALL chapters' verses (re-runs when chapters or translation change)
+  // Load all chapters' verses via batched, range-safe, abortable fetchBookVerses (replaces 150 N+1 calls)
   useEffect(() => {
-    if (!chapters.length || !activeTranslation) return;
-    // Only fetch when chapters belong to the current book
-    if (chapters[0]?.book_id !== Number(bookId)) return;
+    if (!expectedVerseKey || !activeTranslation) return;
 
+    const controller = new AbortController();
     let cancelled = false;
-    setIsLoadingAll(true);
-    setLoadError(false);
 
-    Promise.all(
-      chapters.map((ch) =>
-        fetchVerses(ch.id, activeTranslation.id).then((v) => ({
-          chapter: ch,
-          verses: v,
-        })),
-      ),
-    )
-      .then((results) => {
-        if (cancelled) return; // navigation happened before this resolved
-        const sorted = results.sort(
-          (a, b) => a.chapter.number - b.chapter.number,
-        );
-        setAllChapterVerses(sorted);
-        setIsLoadingAll(false);
-        // Eagerly load annotations for all chapters — deduped in the store
-        if (book) sorted.forEach(r => { if (r.verses.length > 0) loadAnnotationChapter(book.id, r.chapter.number); });
+    fetchBookVerses(stableChapters, activeTranslation.id, controller.signal)
+      .then((sorted) => {
+        if (cancelled) return;
+        setVerseLoad({ key: expectedVerseKey, data: sorted, error: false });
 
-        const target = Number(chParam);
+        // Single 2-query book-level annotation load (replaces 2 × chapterCount = 300 queries)
+        if (book) {
+          loadAnnotationBook(book.id).catch((err) => {
+            console.error("[Reader] failed to load annotations:", err);
+          });
+        }
+
+        const target = Number(bookId ? localStorage.getItem(posKey(bookId)) ?? "1" : "1");
         setActiveChapter(target);
         setTimeout(() => {
           if (cancelled) return;
@@ -214,53 +236,48 @@ export function Reader({ tabId, bookId }: ReaderProps) {
         }, 50);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         console.error("[Reader] failed to load verses:", err);
-        setIsLoadingAll(false);
-        setLoadError(true);
+        setVerseLoad({ key: expectedVerseKey, data: [], error: true });
       });
 
     return () => {
-      cancelled = true; // discard if chapters or translation changed before this resolved
+      cancelled = true;
+      controller.abort();
     };
-  }, [bookId, chapters.length, activeTranslation?.id]);
+  }, [expectedVerseKey, stableChapters, activeTranslation, bookId, book, loadAnnotationBook]);
 
   // Persist active chapter and sync to tab params as user scrolls
   useEffect(() => {
     if (!bookId || !activeChapter) return;
     localStorage.setItem(posKey(bookId), String(activeChapter));
     if (tabId) updateTabParams(tabId, { chapter: String(activeChapter) });
-  }, [activeChapter]);
+  }, [bookId, tabId, activeChapter, updateTabParams]);
 
-  // IntersectionObserver — track topmost visible chapter
+  // Single shared IntersectionObserver tracking topmost visible chapter (replaces N observers)
   useEffect(() => {
     if (allChapterVerses.length === 0) return;
 
-    const observers: IntersectionObserver[] = [];
-    chapterRefs.current.forEach((el, chNum) => {
-      const observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry.isIntersecting) {
-            visibleChapters.current.add(chNum);
-          } else {
-            visibleChapters.current.delete(chNum);
-          }
-          const visible = [...visibleChapters.current];
-          if (visible.length > 0 && !isScrollingProgrammatically.current) {
-            setActiveChapter(Math.min(...visible));
-          }
-        },
-        { threshold: 0.01 },
-      );
-      observer.observe(el);
-      observers.push(observer);
-    });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const chNum = Number((entry.target as HTMLElement).dataset.chapterNum);
+          if (!chNum) continue;
+          if (entry.isIntersecting) visibleChapters.current.add(chNum);
+          else visibleChapters.current.delete(chNum);
+        }
+        if (visibleChapters.current.size > 0 && !isScrollingProgrammatically.current) {
+          setActiveChapter(Math.min(...visibleChapters.current));
+        }
+      },
+      { root: scrollContainerRef.current, threshold: 0.01 },
+    );
 
-    return () => observers.forEach((o) => o.disconnect());
+    chapterRefs.current.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
   }, [allChapterVerses.length]);
 
-
-  function chapterAtTop(): number | null {
+  const chapterAtTop = useCallback((): number | null => {
     const container = scrollContainerRef.current;
     if (!container) return null;
     const containerTop = container.getBoundingClientRect().top;
@@ -271,55 +288,66 @@ export function Reader({ tabId, bookId }: ReaderProps) {
       if (dist < bestDist) { bestDist = dist; best = chNum; }
     });
     return best;
-  }
+  }, []);
 
-  function scrollToChapter(n: number) {
-    isScrollingProgrammatically.current = true;
-    clearTimeout(scrollLockTimeout.current);
+  const scrollToChapter = useCallback(
+    (n: number) => {
+      isScrollingProgrammatically.current = true;
+      clearTimeout(scrollLockTimeout.current);
 
-    const container = scrollContainerRef.current;
-    const el = chapterRefs.current.get(n);
-    if (!container || !el) return;
+      const container = scrollContainerRef.current;
+      const el = chapterRefs.current.get(n);
+      if (!container || !el) return;
 
-    if (n === 1) {
-      container.scrollTo({ top: 0, behavior: "smooth" });
-    } else {
-      const containerTop = container.getBoundingClientRect().top;
-      const elTop = el.getBoundingClientRect().top;
-      const target = container.scrollTop + (elTop - containerTop) - 32; // 32px = scroll-mt-8
-      container.scrollTo({ top: target, behavior: "smooth" });
-    }
-    setActiveChapter(n);
+      if (n === 1) {
+        container.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        const containerTop = container.getBoundingClientRect().top;
+        const elTop = el.getBoundingClientRect().top;
+        const target = container.scrollTop + (elTop - containerTop) - 32;
+        container.scrollTo({ top: target, behavior: "smooth" });
+      }
+      setActiveChapter(n);
 
-    scrollLockTimeout.current = setTimeout(() => {
-      setActiveChapter(chapterAtTop() ?? n);
-      isScrollingProgrammatically.current = false;
-    }, 1000);
-  }
+      scrollLockTimeout.current = setTimeout(() => {
+        setActiveChapter(chapterAtTop() ?? n);
+        isScrollingProgrammatically.current = false;
+      }, 1000);
+    },
+    [chapterAtTop],
+  );
 
-  function scrollToVerse(chapter: number, verse: number, match?: { query: string; start: number; end: number }) {
-    scrollToChapter(chapter);
-    if (match) {
-      setSearchMatch({ query: match.query, chapter, verse, start: match.start, end: match.end });
-    }
-    if (verse <= 1) return;
-    setTimeout(() => {
-      const el = scrollContainerRef.current?.querySelector(
-        `[data-chapter="${chapter}"][data-verse="${verse}"]`
-      ) as HTMLElement | null;
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
-  }
+  const scrollToVerse = useCallback(
+    (chapter: number, verse: number, match?: { query: string; start: number; end: number }) => {
+      scrollToChapter(chapter);
+      if (match) {
+        setSearchMatch({ query: match.query, chapter, verse, start: match.start, end: match.end });
+      }
+      if (verse <= 1) return;
+      setTimeout(() => {
+        const el = scrollContainerRef.current?.querySelector(
+          `[data-chapter="${chapter}"][data-verse="${verse}"]`,
+        ) as HTMLElement | null;
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    },
+    [scrollToChapter],
+  );
 
   const setReaderUI = useReaderUIStore((s) => s.setReaderUI);
   const clearReaderUI = useReaderUIStore((s) => s.clearReaderUI);
 
-  useEffect(() => {
-    if (stableChapters.length === 0) return;
-    setReaderUI(stableChapters.map((c) => c.number), activeChapter, scrollToChapter);
-  }, [stableChapters, activeChapter]);
+  const chapterNumbers = useMemo(
+    () => stableChapters.map((c) => c.number),
+    [stableChapters],
+  );
 
-  useEffect(() => () => clearReaderUI(), []);
+  useEffect(() => {
+    if (chapterNumbers.length === 0) return;
+    setReaderUI(chapterNumbers, activeChapter, scrollToChapter);
+  }, [chapterNumbers, activeChapter, scrollToChapter, setReaderUI]);
+
+  useEffect(() => () => clearReaderUI(), [clearReaderUI]);
 
   // Keyboard navigation — ← → switch books, Shift+↑↓ change chapter
   useEffect(() => {
@@ -347,10 +375,30 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [books, book, chapters, activeChapter, openTab]);
+  }, [books, book, chapters, activeChapter, openTab, scrollToChapter]);
+
+  // Memoize O(V) verseTextMap and O(1) chapterVersesById map so scroll updates don't reallocate
+  const verseTextMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const { chapter, verses } of allChapterVerses) {
+      for (const v of verses) {
+        map[`${chapter.number}:${v.number}`] = v.text;
+      }
+    }
+    return map;
+  }, [allChapterVerses]);
+
+  const chapterVersesById = useMemo(() => {
+    const map = new Map<number, Verse[]>();
+    for (const acv of allChapterVerses) {
+      map.set(acv.chapter.id, acv.verses);
+    }
+    return map;
+  }, [allChapterVerses]);
+
+  const handleClearSearch = useCallback(() => setSearchMatch(null), []);
 
   if (!book) return null;
-
 
   return (
     <div className="flex bg-surface-0 h-full pb-2 overflow-hidden">
@@ -369,15 +417,11 @@ export function Reader({ tabId, bookId }: ReaderProps) {
               bookId={book.id}
               bookName={book.name}
               bookOrder={book.book_order}
-              chapterNumbers={stableChapters.map(c => c.number)}
-              verseTextMap={Object.fromEntries(
-                allChapterVerses.flatMap(({ chapter, verses }) =>
-                  verses.map(v => [`${chapter.number}:${v.number}`, v.text])
-                )
-              )}
+              chapterNumbers={chapterNumbers}
+              verseTextMap={verseTextMap}
               currentChapter={activeChapter}
               onScrollToVerse={scrollToVerse}
-              onSearchClear={() => setSearchMatch(null)}
+              onSearchClear={handleClearSearch}
             />
           </motion.div>
         )}
@@ -391,30 +435,37 @@ export function Reader({ tabId, bookId }: ReaderProps) {
         </div>
         <div ref={scrollContainerRef} className="h-full overflow-y-auto scrollbar-none" style={{ paddingLeft: containerPx, paddingRight: containerPx }}>
           {loadError ? (
-            <ConnectionError onRetry={() => { setLoadError(false); setIsLoadingAll(true); }} />
+            <ConnectionError onRetry={() => setRetryNonce((n) => n + 1)} />
           ) : null}
           <div className="flex flex-col px-2 pt-12 gap-8 max-w-200 mx-auto w-full pb-16">
             {stableChapters.map((chapter) => {
-              const found = allChapterVerses.find((acv) => acv.chapter.id === chapter.id);
-              const cv = found?.verses ?? [];
+              const cv = chapterVersesById.get(chapter.id);
+              const isChapterActive = chapter.number === activeChapter;
               return (
                 <div
                   key={chapter.id}
+                  data-chapter-num={chapter.number}
                   className="scroll-mt-8"
+                  style={{ contentVisibility: "auto", containIntrinsicSize: "auto 900px" }}
                   ref={(el) => {
                     if (el) chapterRefs.current.set(chapter.number, el);
+                    else chapterRefs.current.delete(chapter.number);
                   }}
                 >
                   <ChapterBlock
                     bookId={book.id}
                     chapterNumber={chapter.number}
-                    verses={cv}
-                    isActive={chapter.number === activeChapter}
+                    verses={cv ?? []}
+                    isActive={isChapterActive}
                     isLoading={isLoadingAll}
-                    isEmpty={!isLoadingAll && !!found && cv.length === 0}
+                    isEmpty={!isLoadingAll && cv !== undefined && cv.length === 0}
                     searchQuery={searchMatch?.query}
-                    searchMatch={searchMatch?.chapter === chapter.number ? { verse: searchMatch.verse, start: searchMatch.start, end: searchMatch.end } : undefined}
-                    commentaryVerseRanges={commentaryVerseRanges}
+                    searchMatch={
+                      searchMatch?.chapter === chapter.number
+                        ? { verse: searchMatch.verse, start: searchMatch.start, end: searchMatch.end }
+                        : undefined
+                    }
+                    commentaryVerseRanges={isChapterActive ? commentaryVerseRanges : EMPTY_VERSE_RANGES}
                     dimText={dimCenter}
                   />
                 </div>
@@ -439,7 +490,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
               <ResourcesPanelActions />
             </div>
             <div className="h-full overflow-hidden" style={{ paddingLeft: containerPx, paddingRight: containerPx }}>
-              <ResourcesPanelContent />
+              <ResourcesPanelContent scrollSync={scrollSync} />
             </div>
           </motion.div>
         )}
@@ -480,15 +531,11 @@ export function Reader({ tabId, bookId }: ReaderProps) {
                 bookId={book.id}
                 bookName={book.name}
                 bookOrder={book.book_order}
-                chapterNumbers={stableChapters.map(c => c.number)}
-                verseTextMap={Object.fromEntries(
-                  allChapterVerses.flatMap(({ chapter, verses }) =>
-                    verses.map(v => [`${chapter.number}:${v.number}`, v.text])
-                  )
-                )}
+                chapterNumbers={chapterNumbers}
+                verseTextMap={verseTextMap}
                 currentChapter={activeChapter}
                 onScrollToVerse={(ch, v, m) => { scrollToVerse(ch, v, m); toggleLeftPanel(); }}
-                onSearchClear={() => setSearchMatch(null)}
+                onSearchClear={handleClearSearch}
               />
             </div>
           </motion.div>
@@ -530,7 +577,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
               </div>
             </div>
             <div className="flex-1 overflow-hidden">
-              <ResourcesPanelContent />
+              <ResourcesPanelContent scrollSync={scrollSync} />
             </div>
           </motion.div>
         )}

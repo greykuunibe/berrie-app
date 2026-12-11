@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useOutlet } from "react-router-dom";
 import { isTauri } from "@tauri-apps/api/core";
 import { WindowTitleBar } from "./WindowTitleBar";
 import { NavBreadcrumb } from "./NavBreadcrumb";
@@ -10,7 +11,6 @@ import { Button, FooterBlur, Toaster } from "@components/primitives";
 import { SearchBar } from "./SearchBar";
 import { PanelLeft, PanelRight } from "lucide-react";
 import { useTabsStore } from "@/stores/tabs.store";
-// import { Home } from "@/pages/Home";
 import { BibleLibrary } from "@/pages/BibleLibrary";
 import { Notes } from "@/pages/Notes";
 import { Reader } from "@/pages/Reader";
@@ -21,11 +21,10 @@ import type { Tab } from "@/types/tabs";
 function TabContentRenderer({ tab }: { tab: Tab }) {
   switch (tab.type) {
     case "home":
-      return <BibleLibrary />;
     case "bible-library":
       return <BibleLibrary />;
     case "reader":
-      return <Reader tabId={tab.id} bookId={tab.params.bookId} />;
+      return <Reader key={tab.id} tabId={tab.id} bookId={tab.params.bookId} />;
     case "notes-list":
     case "note":
       return <Notes />;
@@ -34,20 +33,24 @@ function TabContentRenderer({ tab }: { tab: Tab }) {
   }
 }
 
-
 // ── AppLayout ─────────────────────────────────────────────────────────────────
 
 export function AppLayout() {
-  const { tabs, activeTabId } = useTabsStore();
-  const { content: panelContent, toggle: togglePanel, close: closePanel } = useSidePanelStore();
+  const outlet = useOutlet();
+  const tabs = useTabsStore((s) => s.tabs);
+  const activeTabId = useTabsStore((s) => s.activeTabId);
+  const panelContent = useSidePanelStore((s) => s.content);
+  const togglePanel = useSidePanelStore((s) => s.toggle);
+  const closePanel = useSidePanelStore((s) => s.close);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
-  const isReader = activeTab?.type === "reader";
-  const { leftPanelOpen, toggleLeftPanel } = useReaderUIStore();
+  const isReader = !outlet && activeTab?.type === "reader";
+  const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
+  const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
 
   useEffect(() => {
     if (!isReader && panelContent !== null) closePanel();
-  }, [isReader]);
+  }, [isReader, panelContent, closePanel]);
 
   return (
     <>
@@ -61,23 +64,42 @@ export function AppLayout() {
             right={
               <>
                 <ProfilePill />
-                {isReader && <Button variant="ghost" size="sm" iconButton iconSize={18} icon={PanelLeft} iconColor={leftPanelOpen ? "brand" : "primary"} onClick={toggleLeftPanel} />}
-                {isReader && <Button variant="ghost" size="sm" icon={PanelRight} iconButton iconColor={panelContent === "resources" ? "brand" : "primary"} onClick={() => togglePanel("resources")} />}
+                {isReader && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconButton
+                    iconSize={18}
+                    icon={PanelLeft}
+                    iconColor={leftPanelOpen ? "brand" : "primary"}
+                    onClick={toggleLeftPanel}
+                  />
+                )}
+                {isReader && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconButton
+                    iconSize={18}
+                    icon={PanelRight}
+                    iconColor={panelContent === "resources" ? "brand" : "primary"}
+                    onClick={() => togglePanel("resources")}
+                  />
+                )}
               </>
             }
           />
 
-          {/* Content*/}
+          {/* Content */}
           <div className="flex flex-row flex-1 min-w-0 min-h-0">
             <div className="relative flex-1 min-h-0">
               <FooterBlur />
               <div className="h-full overflow-hidden">
-                <TabContentRenderer tab={activeTab} />
+                {outlet ?? <TabContentRenderer tab={activeTab} />}
               </div>
             </div>
           </div>
         </div>
-
       </div>
     </>
   );

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useLayoutEffect, useEffect } from "react";
+import { useCallback, useId, useRef, useState, useLayoutEffect, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import type { ToggleGroupProps, ToggleOption } from "./ToggleGroup.type";
@@ -10,15 +10,16 @@ const PILL_PADDING = 8; // p-1 = 4px each side
 const GAP = 2;          // gap-0.5 = 2px
 const MORE_W = 36;      // more button width (w-8 = 32px + 2px gap + a bit of buffer)
 
-export function ToggleGroup(props: ToggleGroupProps) {
+type SegmentedToggleProps = Extract<ToggleGroupProps, { variant: "toggle" }>;
+
+function SegmentedToggleGroup({
+  options,
+  value,
+  onChange,
+  iconOnly = false,
+  stretch = false,
+}: SegmentedToggleProps) {
   const uid = useId();
-
-  if (props.variant === "openMenu") {
-    return <div className={openMenuClass}>{props.children}</div>;
-  }
-
-  const { options, value, onChange, iconOnly = false, stretch = false } = props;
-
   const containerRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -28,34 +29,37 @@ export function ToggleGroup(props: ToggleGroupProps) {
   const [morePos, setMorePos] = useState({ top: 0, left: 0 });
 
   // Recalculate how many tabs fit given the available pixel width
-  function recalculate(available: number) {
-    const cache = widthCache.current;
-    if (!cache.length) return;
+  const recalculate = useCallback(
+    (available: number) => {
+      const cache = widthCache.current;
+      if (!cache.length) return;
 
-    let used = 0;
-    let count = 0;
-    for (let i = 0; i < options.length; i++) {
-      const gap = i > 0 ? GAP : 0;
-      const isLast = i === options.length - 1;
-      // Reserve room for the More button unless this is the last item
-      const reserve = isLast ? 0 : MORE_W + GAP;
-      if (used + cache[i] + gap + reserve <= available) {
-        used += cache[i] + gap;
-        count++;
-      } else {
-        break;
+      let used = 0;
+      let count = 0;
+      for (let i = 0; i < options.length; i++) {
+        const gap = i > 0 ? GAP : 0;
+        const isLast = i === options.length - 1;
+        // Reserve room for the More button unless this is the last item
+        const reserve = isLast ? 0 : MORE_W + GAP;
+        if (used + cache[i] + gap + reserve <= available) {
+          used += cache[i] + gap;
+          count++;
+        } else {
+          break;
+        }
       }
-    }
-    setVisibleCount(Math.max(1, count));
-  }
+      setVisibleCount(Math.max(1, count));
+    },
+    [options.length],
+  );
 
   // Measure button widths synchronously (before paint) so the initial render is correct
   useLayoutEffect(() => {
-    widthCache.current = options.map(o => btnRefs.current.get(o.value)?.offsetWidth ?? 60);
+    widthCache.current = options.map((o) => btnRefs.current.get(o.value)?.offsetWidth ?? 60);
 
     const parent = containerRef.current?.parentElement ?? containerRef.current;
     if (parent) recalculate(parent.clientWidth - PILL_PADDING);
-  }, [options]);
+  }, [options, recalculate]);
 
   // Watch parent for resize changes
   useEffect(() => {
@@ -66,7 +70,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
     });
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [options]);
+  }, [recalculate]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -83,14 +87,14 @@ export function ToggleGroup(props: ToggleGroupProps) {
 
   const overflowOptions = options.slice(visibleCount);
   const hasOverflow = overflowOptions.length > 0;
-  const activeInOverflow = overflowOptions.some(o => o.value === value);
+  const activeInOverflow = overflowOptions.some((o) => o.value === value);
 
   function handleMoreClick() {
     const btn = moreBtnRef.current;
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     setMorePos({ top: r.bottom + 6, left: r.left });
-    setMoreOpen(v => !v);
+    setMoreOpen((v) => !v);
   }
 
   return (
@@ -102,7 +106,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
           return (
             <button
               key={opt.value}
-              ref={el => { if (el) btnRefs.current.set(opt.value, el); }}
+              ref={(el) => { if (el) btnRefs.current.set(opt.value, el); }}
               type="button"
               onClick={() => onChange(opt.value)}
               aria-hidden={hidden || undefined}
@@ -154,7 +158,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
           className="fixed z-1001 flex flex-col gap-0.5 p-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl min-w-max"
           style={{ top: morePos.top, left: morePos.left }}
         >
-          {overflowOptions.map(opt => {
+          {overflowOptions.map((opt) => {
             const active = opt.value === value;
             return (
               <button
@@ -177,4 +181,11 @@ export function ToggleGroup(props: ToggleGroupProps) {
       )}
     </>
   );
+}
+
+export function ToggleGroup(props: ToggleGroupProps) {
+  if (props.variant === "openMenu") {
+    return <div className={openMenuClass}>{props.children}</div>;
+  }
+  return <SegmentedToggleGroup {...props} />;
 }

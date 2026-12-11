@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { registerCompareScroll, onCompareScroll } from "@/lib/compare-scroll-sync";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import DOMPurify from "dompurify";
@@ -8,29 +7,31 @@ import { SelectionContainer } from "./SelectionContainer";
 import { ChapterBlock } from "./ChapterBlock";
 import { Icon } from "@components/primitives/Icons";
 import { Commentary, CrossRef, Account, Info, Clock } from "@Icons";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { useResourcesStore } from "@/stores/resources.store";
+import { useResourcesStore, type ResourceTab } from "@/stores/resources.store";
 import { useBibleStore } from "@/stores/bible.store";
-import { fetchChapters, fetchVerses } from "@/lib/bible.service";
-import type { CrossReference, Translation, Chapter, Verse } from "@/types";
-import type { Resource } from "@/types";
+import { useReaderUIStore } from "@/stores/readerUI.store";
+import { useTabsStore } from "@/stores/tabs.store";
+import { fetchBookVerses, fetchChapters, fetchVerses } from "@/lib/bible.service";
+import { LRUCache } from "@/lib/cache";
+import type { CompareScrollController } from "@/lib/compare-scroll-sync";
+import type { CrossReference, Translation, Chapter, Verse, Resource } from "@/types";
 
-// Allowed tags and attributes for commentary HTML
+// Allowed tags and attributes for final commentary HTML sanitization
 const PURIFY_CONFIG = {
-  ALLOWED_TAGS: ["p","br","b","strong","em","i","u","h1","h2","h3","h4","span","sup","div","ul","ol","li","blockquote","a"],
-  ALLOWED_ATTR: ["class","style","dir"],
+  ALLOWED_TAGS: ["p", "br", "b", "strong", "em", "i", "u", "h1", "h2", "h3", "h4", "span", "sup", "div", "ul", "ol", "li", "blockquote", "a"],
+  ALLOWED_ATTR: ["class", "style", "dir", "data-ref"],
 } satisfies Parameters<typeof DOMPurify.sanitize>[1];
 
 // Splits overly long <p> blocks into readable 2-sentence chunks
 function splitLongParagraphs(html: string): string {
   const OPENER = [
-    "For","But","Now","Hence","Therefore","Moreover","Indeed","Thus",
-    "Although","Yet","Meanwhile","Besides","Furthermore","Again","Nor",
-    "Neither","Whence","Since","Because","Unless","If","When","While",
-    "This","That","These","Those","The","We","He","She","It","They",
-    "God","Moses","Aaron","Christ","Our","His","Her","Their",
-    "First","Secondly","Lastly","Finally","In","On","At","By","With",
-    "Let","So","True","What","Where","Who","How","As","And","A",
+    "For", "But", "Now", "Hence", "Therefore", "Moreover", "Indeed", "Thus",
+    "Although", "Yet", "Meanwhile", "Besides", "Furthermore", "Again", "Nor",
+    "Neither", "Whence", "Since", "Because", "Unless", "If", "When", "While",
+    "This", "That", "These", "Those", "The", "We", "He", "She", "It", "They",
+    "God", "Moses", "Aaron", "Christ", "Our", "His", "Her", "Their",
+    "First", "Secondly", "Lastly", "Finally", "In", "On", "At", "By", "With",
+    "Let", "So", "True", "What", "Where", "Who", "How", "As", "And", "A",
   ].join("|");
   const SPLIT = new RegExp(`(?<=\\.\\s{0,2})\\s+(?=(?:${OPENER})\\b)`, "g");
 
@@ -47,7 +48,7 @@ function splitLongParagraphs(html: string): string {
       if (chunk) groups.push(chunk);
     }
 
-    return groups.map(g => `<p${attrs}>${g}</p>`).join("");
+    return groups.map((g) => `<p${attrs}>${g}</p>`).join("");
   });
 }
 
@@ -55,7 +56,8 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Converts raw commentary content (HTML or plain text) into processed HTML ready to render
+// Converts raw commentary content into transformed HTML, then ALWAYS runs
+// DOMPurify.sanitize as the final step to prevent post-sanitization regex mXSS.
 function prepareContent(raw: string): string {
   const isHtmlContent = /<[a-z][\s\S]*>/i.test(raw);
 
@@ -63,26 +65,21 @@ function prepareContent(raw: string): string {
   if (isHtmlContent) {
     html = DOMPurify.sanitize(raw, PURIFY_CONFIG);
   } else {
-    // Plain text: split on double newlines where they exist, then wrap
-    const chunks = raw.split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
+    const chunks = raw.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
     html = (chunks.length > 1 ? chunks : [raw.trim()])
-      .map(c => `<p>${escapeHtml(c)}</p>`)
+      .map((c) => `<p>${escapeHtml(c)}</p>`)
       .join("");
   }
 
-  return transformCommentaryHtml(html);
+  return DOMPurify.sanitize(transformCommentaryHtml(html), PURIFY_CONFIG);
 }
 
 // Detects consecutive <p> blocks that look like list items and wraps them in <ol>/<ul>
 function detectLists(html: string): string {
-  // Inline sequential lists inside a single <p>: "1. item 2. item 3. item"
   html = html.replace(/<p([^>]*)>([\s\S]*?)<\/p>/gi, (_m: string, attrs: string, inner: string) => {
-    // Must start with "1. " followed by an uppercase letter — rules out "ver. 1." etc.
     if (!/\b1\.\s+[A-Z]/.test(inner)) return _m;
 
-    // Extract the actual numbers at each split point and verify STRICT INCREMENT
-    // — verse translation pairs repeat numbers (1,1,2,2) and must not be lists
-    const splitNums = [...inner.matchAll(/(?<![.\d])\b(\d+)\.\s+(?=[A-Z])/g)].map(m => parseInt(m[1]));
+    const splitNums = [...inner.matchAll(/(?<![.\d])\b(\d+)\.\s+(?=[A-Z])/g)].map((m) => parseInt(m[1]));
     if (splitNums.length < 2) return _m;
     if (splitNums[0] !== 1 || !splitNums.every((n, i) => i === 0 || n === splitNums[i - 1] + 1)) return _m;
 
@@ -98,10 +95,6 @@ function detectLists(html: string): string {
 
     rawItems.forEach((item: string, i: number) => {
       const trimmed = item.trim();
-      // Terminate at:
-      //   • semicolons (always a list-item boundary)
-      //   • period / ! / ? only when followed by uppercase or end-of-string
-      //     (prevents abbreviations like "viz." or "e.g." from ending items early)
       const end = trimmed.match(/^([\s\S]*?(?:;|[.!?](?=\s+[A-Z]|\s*$)))(?:\s|$)/);
       if (end) {
         cleanedItems.push(end[1].trim());
@@ -114,7 +107,7 @@ function detectLists(html: string): string {
     if (cleanedItems.length < 2) return _m;
     const norm = (t: string) => t.replace(/\s+/g, " ").trim();
     const rows = cleanedItems.map((t: string, i: number) =>
-      `<div style="display:flex;gap:10px;margin-bottom:4px"><span style="min-width:20px;font-weight:500;flex-shrink:0">${i + 1}.</span><span>${norm(t)}</span></div>`
+      `<div style="display:flex;gap:10px;margin-bottom:4px"><span style="min-width:20px;font-weight:500;flex-shrink:0">${i + 1}.</span><span>${norm(t)}</span></div>`,
     ).join("");
     const list = `<div style="margin:8px 0 12px 0">${rows}</div>`;
     let result = prefix ? `<p${attrs}>${norm(prefix)}</p>${list}` : list;
@@ -122,67 +115,50 @@ function detectLists(html: string): string {
     return result;
   });
 
-  // Ordered: separate <p> blocks starting with (1), 1), or 1. (≤ 300 chars each)
   html = html.replace(
-    /(<p[^>]*>\s*(?:\(\d+\)|\d+[\).])\s+(?:[^<]{1,300})<\/p>\s*){2,}/g,
-    match => {
-      const nums = [...match.matchAll(/<p[^>]*>\s*(?:\((\d+)\)|(\d+)[\).])/g)]
-        .map(m => parseInt(m[1] ?? m[2]));
-      // Reject repeated numbers — those are verse+translation pairs, not lists
+    /(<p[^>]*>\s*(?:\(\d+\)|\d+[).])\s+(?:[^<]{1,300})<\/p>\s*){2,}/g,
+    (match) => {
+      const nums = [...match.matchAll(/<p[^>]*>\s*(?:\((\d+)\)|(\d+)[).])/g)]
+        .map((m) => parseInt(m[1] ?? m[2]));
       if (nums[0] !== 1 || !nums.every((n, i) => i === 0 || n === nums[i - 1] + 1)) return match;
-      const items = [...match.matchAll(/<p[^>]*>\s*(?:\(\d+\)|\d+[\).])\s+([\s\S]*?)<\/p>/g)];
+      const items = [...match.matchAll(/<p[^>]*>\s*(?:\(\d+\)|\d+[).])\s+([\s\S]*?)<\/p>/g)];
       if (items.length < 2) return match;
       const rows = items.map((m, i) =>
-        `<div style="display:flex;gap:10px;margin-bottom:4px"><span style="min-width:20px;font-weight:500;flex-shrink:0">${i + 1}.</span><span>${m[1].replace(/\s+/g, " ").trim()}</span></div>`
+        `<div style="display:flex;gap:10px;margin-bottom:4px"><span style="min-width:20px;font-weight:500;flex-shrink:0">${i + 1}.</span><span>${m[1].replace(/\s+/g, " ").trim()}</span></div>`,
       ).join("");
       return `<div style="margin:8px 0 12px 0">${rows}</div>`;
-    }
+    },
   );
 
-  // Unordered: paragraphs starting with –, —, •, or * (short items ≤ 300 chars)
   html = html.replace(
-    /(<p[^>]*>\s*[–—•\*]\s+(?:[^<]{1,300})<\/p>\s*){2,}/g,
-    match => {
-      const items = [...match.matchAll(/<p[^>]*>\s*[–—•\*]\s+([\s\S]*?)<\/p>/g)];
+    /(<p[^>]*>\s*[–—•*]\s+(?:[^<]{1,300})<\/p>\s*){2,}/g,
+    (match) => {
+      const items = [...match.matchAll(/<p[^>]*>\s*[–—•*]\s+([\s\S]*?)<\/p>/g)];
       if (items.length < 2) return match;
-      return `<ul>${items.map(m => `<li>${m[1].trim()}</li>`).join("")}</ul>`;
-    }
+      return `<ul>${items.map((m) => `<li>${m[1].trim()}</li>`).join("")}</ul>`;
+    },
   );
 
   return html;
 }
 
-// Latin detection for theological commentary.
-// franc cannot distinguish Latin from Romance languages (they share trigrams).
-// Unicode ranges don't help (Latin shares the alphabet with English/French/etc.).
-// The reliable signal is structural: Calvin's Latin verse translations always
-// follow the same pattern — short numbered paragraphs that end in Latin
-// inflectional endings absent from English/French/Spanish/Portuguese.
-// We use the -que enclitic and verb/noun endings as a lightweight classifier.
 function isLikelyLatin(text: string): boolean {
   const clean = text.replace(/<[^>]+>/g, " ").trim().toLowerCase();
   if (clean.length < 10) return false;
 
-  // Bail immediately on clear English openers
   const first = clean.split(/\s/)[0].replace(/\W/g, "");
   if (/^(but|and|the|a|we|he|she|it|they|for|now|this|that|if|when|since|however|therefore|moreover|hence|thus|although|yet|so|not|nor|our|his|her|their|its|with|by|from|to|at|on|of|is|are|was|were|been|has|have|had|do|does|did|there|here|then|than|also|only|even|still)$/.test(first)) return false;
 
-  // Latin-exclusive signals: -que enclitic, verb paradigm endings
   const latinExclusive = (clean.match(/\b\w+que\b|\b\w+(tur|ntur|amus|imus|atis|itis|untur|antur|abat|ebant|erat|erant|erit|erint|isse|andi|endi|ando|endo|unto|esto|etur|itur)\b/g) || []).length;
-
-  // English-exclusive signals: derivational suffixes absent from Latin
   const englishExclusive = (clean.match(/\b\w+(ing|tion|ness|ment|ful|less|able|ible|ward|ship|hood)\b/g) || []).length;
 
   if (englishExclusive > 0) return false;
   return latinExclusive >= 1;
 }
 
-// Mark paragraphs as Latin, footnote definitions, or scholarly notes
 function classifyParagraphs(html: string): string {
   const LATIN_STYLE = `font-family:Georgia,'Times New Roman',serif;font-style:italic;color:var(--color-text-primary);`;
 
-  // Step 1: Detect quoted Latin FIRST so multi-line quotes are wrapped as one unit
-  // before line-level processing splits them apart
   html = html.replace(
     /[“”"]([^“”"]{15,600})[“”"](?:\s*[-\u2013\u2014]\s*([^<\n]{3,80}))?/g,
     (_m: string, quoted: string, citation: string) => {
@@ -195,8 +171,6 @@ function classifyParagraphs(html: string): string {
     },
   );
 
-  // Step 2: Line-level processing — each \n-separated line classified independently
-  // so bilingual verse translations (English line / Latin line) get correct styling
   html = html.replace(/<p([^>]*)>([\s\S]*?)<\/p>/gi, (_m, attrs, inner) => {
     const lines = inner.split(/\n/);
     if (lines.length > 1) {
@@ -214,14 +188,12 @@ function classifyParagraphs(html: string): string {
     return `<p${attrs}>${inner}</p>`;
   });
 
-  // Footnote definitions: short paragraphs starting with [N] reference
   html = html.replace(
     /<p([^>]*)>\s*<sup[^>]*>\[(\d+)\]<\/sup>([\s\S]*?)<\/p>/gi,
     (_m, attrs, num, rest) =>
       `<p${attrs} class="c-footnote"><sup style="font-size:0.75em;color:#3d89f1;font-weight:600">[${num}]</sup>${rest}</p>`,
   );
 
-  // Parenthetical (Note: ...) blocks
   html = html.replace(
     /\(Note:\s*([\s\S]*?)\)/g,
     '<span class="c-note">Note: $1</span>',
@@ -230,21 +202,15 @@ function classifyParagraphs(html: string): string {
   return html;
 }
 
-// Post-sanitization transformer — adds presentational markup the raw content lacks
 function transformCommentaryHtml(html: string): string {
-  // 0. Break large paragraph blocks into readable 2-sentence chunks
   html = splitLongParagraphs(html);
-
-  // 0b. Convert list-like paragraph sequences to proper <ol>/<ul>
   html = detectLists(html);
 
-  // 1a. Section headers — standalone <p> matching "Verses X–Y" or "Verse X [...]"
   html = html.replace(
     /(<p[^>]*>)\s*(Verses?\s+\d+(?:[–\-–]\d+)?(?:\s*\([^<)]+\))?)\s*(<\/p>)/gi,
     '<p style="font-size:1.1em;font-weight:600;margin-top:1.5em;color:var(--color-text-primary)">$2</p>',
   );
 
-  // 1b. All-caps section headings: "THE INCONVENIENCE OF THE INHERITANCE. (Num 36:1-13)"
   html = html.replace(/<p([^>]*)>\s*([^<]{5,120})\s*<\/p>/gi, (match, attrs, text) => {
     const t = text.trim();
     const words = t.split(/\s+/);
@@ -255,40 +221,34 @@ function transformCommentaryHtml(html: string): string {
     return match;
   });
 
-  // 1c. Navigation / cross-reference lines: "Next: Deuteronomy Introduction"
   html = html.replace(
     /(<p[^>]*>)\s*(Next:\s+[^<]{1,120})\s*(<\/p>)/gi,
     '<p style="font-size:0.875em;color:var(--color-text-muted);font-style:italic;margin-top:0.25em">$2</p>',
   );
 
-  // 2. Footnote inline refs: [271] → styled superscript
   html = html.replace(
     /\[(\d+)\]/g,
     '<sup style="font-size:0.7em;color:#3d89f1;font-weight:600;cursor:default">[$1]</sup>',
   );
 
-  // 3. Classify paragraphs: Latin, footnote definitions, scholarly notes
   html = classifyParagraphs(html);
 
-  // 5. Hebrew: serif italic, text-primary; transliteration muted italic
   html = html.replace(
     /([֐-׿יִ-ﭏ]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
-    function(_m: string, script: string, _ws: string, translit: string) {
-      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary);direction:rtl;unicode-bidi:isolate">' + script + '</span>';
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + '</span>' : s;
-    }
+    function (_m: string, script: string, _ws: string, translit: string) {
+      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020;direction:rtl;unicode-bidi:isolate">' + script + "</span>";
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + "</span>" : s;
+    },
   );
 
-  // 6. Greek: serif italic, text-primary; transliteration muted italic
   html = html.replace(
     /([Ͱ-Ͽἀ-῿]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
-    function(_m: string, script: string, _ws: string, translit: string) {
-      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary)">' + script + '</span>';
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + '</span>' : s;
-    }
+    function (_m: string, script: string, _ws: string, translit: string) {
+      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020">' + script + "</span>";
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + "</span>" : s;
+    },
   );
 
-  // 7. Verse references → dotted underline + data-ref for hover lookup
   html = html.replace(
     /\b((?:\d+\s+)?[A-Z][a-z]{1,12}\.?\s+\d{1,3}:\d{1,3}(?:\s*[-–]\s*\d{1,3})?)\b/g,
     (match) => `<span class="verse-ref" data-ref="${match.replace(/"/g, "&quot;")}">${match}</span>`,
@@ -318,39 +278,52 @@ function transformCommentaryHtml(html: string): string {
   return html;
 }
 
-// ── Verse reference hover lookup ──────────────────────────────────────────────
+// ── Bounded, translation-keyed verse reference hover cache ────────────────────
 
-const _verseCache = new Map<string, string | null>();
+const _verseRefCache = new LRUCache<string, string | null>(300);
 
 async function lookupVerseRef(refText: string): Promise<string | null> {
-  if (_verseCache.has(refText)) return _verseCache.get(refText)!;
+  const { books, activeTranslation } = useBibleStore.getState();
+  if (!activeTranslation) return null;
+
+  const cacheKey = `${activeTranslation.id}:${refText}`;
+  if (_verseRefCache.has(cacheKey)) return _verseRefCache.get(cacheKey) ?? null;
 
   const m = refText.match(/^((?:\d+\s+)?[A-Z][a-z.]+)\s+(\d+):(\d+)/);
-  if (!m) { _verseCache.set(refText, null); return null; }
+  if (!m) {
+    _verseRefCache.set(cacheKey, null);
+    return null;
+  }
 
   const [, bookPart, chStr, vStr] = m;
   const chNum = parseInt(chStr);
-  const vNum  = parseInt(vStr);
+  const vNum = parseInt(vStr);
   const query = bookPart.replace(/\./g, "").trim().toLowerCase();
 
-  const { books, activeTranslation } = useBibleStore.getState();
-  const book = books.find(b =>
-    b.name.toLowerCase().startsWith(query) ||
-    (b.abbreviation ?? "").toLowerCase() === query,
+  const book = books.find(
+    (b) =>
+      b.name.toLowerCase().startsWith(query) ||
+      (b.abbreviation ?? "").toLowerCase() === query,
   );
-  if (!book || !activeTranslation) { _verseCache.set(refText, null); return null; }
+  if (!book) {
+    _verseRefCache.set(cacheKey, null);
+    return null;
+  }
 
   try {
     const chapters = await fetchChapters(book.id);
-    const ch = chapters.find(c => c.number === chNum);
-    if (!ch) { _verseCache.set(refText, null); return null; }
+    const ch = chapters.find((c) => c.number === chNum);
+    if (!ch) {
+      _verseRefCache.set(cacheKey, null);
+      return null;
+    }
     const verses = await fetchVerses(ch.id, activeTranslation.id);
-    const v = verses.find(vv => vv.number === vNum);
+    const v = verses.find((vv) => vv.number === vNum);
     const result = v?.text ?? null;
-    _verseCache.set(refText, result);
+    _verseRefCache.set(cacheKey, result);
     return result;
   } catch {
-    _verseCache.set(refText, null);
+    // Do NOT cache transient network failures so hovering again can retry
     return null;
   }
 }
@@ -384,12 +357,10 @@ function VerseRefPopover({
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
-type PanelTab = "commentary" | "concordance" | "compare";
-
-const TABS: { value: PanelTab; label: string }[] = [
+const TABS: { value: ResourceTab; label: string }[] = [
   { value: "commentary",  label: "Commentary" },
-  { value: "concordance", label: "Cross-refs"  },
-  { value: "compare",     label: "Compare"     },
+  { value: "concordance", label: "Cross-refs" },
+  { value: "compare",     label: "Compare"    },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -399,10 +370,10 @@ function stripSuffix(name: string): string {
 }
 
 function deriveAbbr(name: string): string {
-  const words = name.split(/\s+/).filter(w => w.length > 2);
+  const words = name.split(/\s+/).filter((w) => w.length > 2);
   if (!words.length) return name.slice(0, 3).toUpperCase();
   if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
-  return words.slice(0, 3).map(w => w[0]).join("").toUpperCase();
+  return words.slice(0, 3).map((w) => w[0]).join("").toUpperCase();
 }
 
 // ── Resource selector dropdown ────────────────────────────────────────────────
@@ -420,7 +391,10 @@ function ResourceSelectorMenu({
   onClose: () => void;
   pos: { top: number; right: number };
 }) {
-  const { isResourceLocal, downloadResource, removeResource } = useResourcesStore();
+  const localResourceIds = useResourcesStore((s) => s.localResourceIds);
+  const downloadResource = useResourcesStore((s) => s.downloadResource);
+  const removeResource = useResourcesStore((s) => s.removeResource);
+
   return createPortal(
     <>
       <div className="fixed inset-0 z-1000" onClick={onClose} />
@@ -432,14 +406,14 @@ function ResourceSelectorMenu({
         transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
         style={{ top: pos.top, right: pos.right }}
       >
-        {items.map(r => (
+        {items.map((r) => (
           <ResourceCard
             key={r.id}
             abbr={deriveAbbr(r.name)}
             title={stripSuffix(r.name)}
             subtitle={r.license ?? undefined}
             isSelected={r.id === selectedId}
-            isLocal={isResourceLocal(r.id)}
+            isLocal={localResourceIds.includes(r.id)}
             onSelect={() => { onSelect(r.id); onClose(); }}
             onDownload={() => downloadResource(r.id)}
             onRemove={() => removeResource(r.id)}
@@ -454,16 +428,40 @@ function ResourceSelectorMenu({
 // ── Commentary content ────────────────────────────────────────────────────────
 
 function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources: boolean }) {
-  const commentaryEntries  = useResourcesStore(s => s.commentaryEntries);
-  const isLoadingCommentary = useResourcesStore(s => s.isLoadingCommentary);
-  const activeCommentaryId = useResourcesStore(s => s.activeCommentaryId);
-  const commentaries       = useResourcesStore(s => s.commentaries);
-  const resources          = useResourcesStore(s => s.resources);
-  const setVerseRanges     = useResourcesStore(s => s.setActiveCommentaryVerseRanges);
+  const commentaryEntries   = useResourcesStore((s) => s.commentaryEntries);
+  const isLoadingCommentary = useResourcesStore((s) => s.isLoadingCommentary);
+  const activeCommentaryId  = useResourcesStore((s) => s.activeCommentaryId);
+  const commentaries        = useResourcesStore((s) => s.commentaries);
+  const resources           = useResourcesStore((s) => s.resources);
+  const setVerseRanges      = useResourcesStore((s) => s.setActiveCommentaryVerseRanges);
 
   const contentWrapRef = useRef<HTMLDivElement>(null);
   const entryRefs      = useRef<Map<number, HTMLElement>>(new Map());
   const closeTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Memoize expensive DOMPurify + regex HTML transformations & word counts per chapter
+  const preparedEntries = useMemo(
+    () =>
+      commentaryEntries.map((entry) => ({
+        entry,
+        verseLabel:
+          entry.from_verse != null
+            ? entry.to_verse != null && entry.to_verse !== entry.from_verse
+              ? `Verses ${entry.from_verse}–${entry.to_verse}`
+              : `Verse ${entry.from_verse}`
+            : null,
+        html: prepareContent(entry.content),
+      })),
+    [commentaryEntries],
+  );
+
+  const readTimeMinutes = useMemo(() => {
+    const totalWords = commentaryEntries.reduce((acc, e) => {
+      const text = e.content.replace(/<[^>]+>/g, " ");
+      return acc + text.trim().split(/\s+/).filter(Boolean).length;
+    }, 0);
+    return Math.max(1, Math.ceil(totalWords / 200));
+  }, [commentaryEntries]);
 
   // Track all commentary entries currently visible and expose their verse ranges
   useEffect(() => {
@@ -490,12 +488,13 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
         });
         setVerseRanges(visible);
       },
-      { root: scrollRoot, threshold: 0 }
+      { threshold: 0 },
     );
 
-    entryRefs.current.forEach(el => observer.observe(el));
+    entryRefs.current.forEach((el) => observer.observe(el));
     return () => { observer.disconnect(); setVerseRanges([]); };
   }, [commentaryEntries, setVerseRanges]);
+
   const [popover, setPopover] = useState<{
     refText: string; text: string | null; loading: boolean; top: number; left: number;
   } | null>(null);
@@ -511,7 +510,7 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
       const rect = target.getBoundingClientRect();
       setPopover({ refText: ref, text: null, loading: true, top: rect.top, left: rect.left + rect.width / 2 });
       const text = await lookupVerseRef(ref);
-      setPopover(p => p?.refText === ref ? { ...p, text, loading: false } : p);
+      setPopover((p) => (p?.refText === ref ? { ...p, text, loading: false } : p));
     }
     el.addEventListener("mouseover", onOver);
     return () => el.removeEventListener("mouseover", onOver);
@@ -560,10 +559,9 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     };
   }, [popover]);
 
-  const activeCommentary = commentaries.find(c => c.id === activeCommentaryId);
-  const activeResource   = resources.find(r => r.id === activeCommentary?.resource_id);
+  const activeCommentary = commentaries.find((c) => c.id === activeCommentaryId);
+  const activeResource   = resources.find((r) => r.id === activeCommentary?.resource_id);
 
-  // Show spinner while commentaries metadata is still being fetched
   if (!hasCommentaryResources && isLoadingCommentary) {
     return <Loading />;
   }
@@ -581,12 +579,10 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     );
   }
 
-  // Full spinner when loading with no stale content to show
   if (!commentaryEntries.length && isLoadingCommentary) {
     return <Loading />;
   }
 
-  // Not loading and nothing returned — chapter has no commentary
   if (!commentaryEntries.length) {
     return (
       <div className="flex flex-1 items-center justify-center py-16">
@@ -599,13 +595,9 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     );
   }
 
-  // -- Render commentary content with metadata header and verse-ref popovers --
-
   return (
     <div ref={contentWrapRef} className="flex flex-col gap-8" style={{ opacity: isLoadingCommentary ? 0.6 : 1, transition: "opacity 0.3s ease" }}>
-      {popover && (
-        <VerseRefPopover {...popover} />
-      )}
+      {popover && <VerseRefPopover {...popover} />}
       {activeResource && (
         <div className="flex flex-col pb-8 border-b-2 border-dashed border-border-gray-1">
           <p className="text-2xl py-4 mb-8 border-b border-border-gray-1 uppercase font-semibold text-text-primary leading-tight">{stripSuffix(activeResource.name)}</p>
@@ -619,22 +611,13 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
                 </span>
               </div>
             )}
-            {(() => {
-              const totalWords = commentaryEntries.reduce((acc, e) => {
-                const text = e.content.replace(/<[^>]+>/g, " ");
-                return acc + text.trim().split(/\s+/).filter(Boolean).length;
-              }, 0);
-              const minutes = Math.max(1, Math.ceil(totalWords / 200));
-              return (
-                <div className="flex flex-col gap-1 px-4">
-                  <span className="text-xs font-medium text-text-muted">Read time</span>
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
-                    <Icon icon={Clock} size={18} color="muted" />
-                    {minutes} min
-                  </span>
-                </div>
-              );
-            })()}
+            <div className="flex flex-col gap-1 px-4">
+              <span className="text-xs font-medium text-text-muted">Read time</span>
+              <span className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
+                <Icon icon={Clock} size={18} color="muted" />
+                {readTimeMinutes} min
+              </span>
+            </div>
             {activeResource.license && (
               <div className="flex flex-col gap-1 pl-4">
                 <span className="text-xs font-medium text-text-muted">License</span>
@@ -648,39 +631,35 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
         </div>
       )}
 
-      {commentaryEntries.map((entry, idx) => {
-        const verseLabel = entry.from_verse != null
-          ? entry.to_verse != null && entry.to_verse !== entry.from_verse
-            ? `Verses ${entry.from_verse}–${entry.to_verse}`
-            : `Verse ${entry.from_verse}`
-          : null;
-
-        const processed = prepareContent(entry.content);
-
-        return (
-          <section key={entry.id} ref={el => { if (el) entryRefs.current.set(idx, el); else entryRefs.current.delete(idx); }}>
-            {verseLabel && (
-              <p className="text-sm bg-surface-2 w-fit px-3 py-1 rounded-full font-medium text-text-muted mb-3">
-                {verseLabel}
-              </p>
-            )}
-            <div
-              className="commentary-content text-base font-medium text-text-primary leading-8
-                [&_p]:mb-5 [&_p:last-child]:mb-0
-                [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
-                [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2
-                [&_h3]:text-base [&_h3]:font-medium [&_h3]:mb-1
-                [&_strong]:font-semibold [&_b]:font-semibold
-                [&_em]:italic [&_i]:italic
-                [&_blockquote]:border-l-2 [&_blockquote]:border-border-gray-1 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-muted [&_blockquote]:my-2
-                [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-2
-                [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-2
-                [&_li]:leading-7"
-              dangerouslySetInnerHTML={{ __html: processed }}
-            />
-          </section>
-        );
-      })}
+      {preparedEntries.map(({ entry, verseLabel, html }, idx) => (
+        <section
+          key={entry.id}
+          ref={(el) => {
+            if (el) entryRefs.current.set(idx, el);
+            else entryRefs.current.delete(idx);
+          }}
+        >
+          {verseLabel && (
+            <p className="text-sm bg-surface-2 w-fit px-3 py-1 rounded-full font-medium text-text-muted mb-3">
+              {verseLabel}
+            </p>
+          )}
+          <div
+            className="commentary-content show text-base font-medium text-text-primary leading-8
+              [&_p]:mb-5 [&_p:last-child]:mb-0
+              [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
+              [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2
+              [&_h3]:text-base [&_h3]:font-medium [&_h3]:mb-1
+              [&_strong]:font-semibold [&_b]:font-semibold
+              [&_em]:italic [&_i]:italic
+              [&_blockquote]:border-l-2 [&_blockquote]:border-border-gray-1 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-muted [&_blockquote]:my-2
+              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-2
+              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-2
+              [&_li]:leading-7"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        </section>
+      ))}
     </div>
   );
 }
@@ -700,7 +679,10 @@ function TranslationSelectorMenu({
   onClose: () => void;
   pos: { top: number; right: number };
 }) {
-  const { isTranslationLocal, downloadTranslation, removeTranslation } = useResourcesStore();
+  const localTranslationIds = useResourcesStore((s) => s.localTranslationIds);
+  const downloadTranslation = useResourcesStore((s) => s.downloadTranslation);
+  const removeTranslation = useResourcesStore((s) => s.removeTranslation);
+
   return createPortal(
     <>
       <div className="fixed inset-0 z-1000" onClick={onClose} />
@@ -712,14 +694,14 @@ function TranslationSelectorMenu({
         transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
         style={{ top: pos.top, right: pos.right }}
       >
-        {translations.map(t => (
+        {translations.map((t) => (
           <ResourceCard
             key={t.id}
             abbr={t.abbreviation}
             title={t.title}
             subtitle={t.license ?? undefined}
             isSelected={t.id === selectedId}
-            isLocal={isTranslationLocal(t.id)}
+            isLocal={localTranslationIds.includes(t.id)}
             onSelect={() => { onSelect(t.id); onClose(); }}
             onDownload={() => downloadTranslation(t.id)}
             onRemove={() => removeTranslation(t.id)}
@@ -734,53 +716,87 @@ function TranslationSelectorMenu({
 // ── Compare content ───────────────────────────────────────────────────────────
 
 function CompareContent() {
-  const currentBook          = useBibleStore(s => s.currentBook);
-  const chapters             = useBibleStore(s => s.chapters);
-  const translations         = useBibleStore(s => s.translations);
-  const activeTranslation    = useBibleStore(s => s.activeTranslation);
-  const compareTranslationId = useResourcesStore(s => s.compareTranslationId);
-  const setCompareTranslationId = useResourcesStore(s => s.setCompareTranslationId);
+  const currentBook             = useBibleStore((s) => s.currentBook);
+  const chapters                = useBibleStore((s) => s.chapters);
+  const translations            = useBibleStore((s) => s.translations);
+  const activeTranslation       = useBibleStore((s) => s.activeTranslation);
+  const compareTranslationId    = useResourcesStore((s) => s.compareTranslationId);
+  const setCompareTranslationId = useResourcesStore((s) => s.setCompareTranslationId);
 
-  const [allChapterVerses, setAllChapterVerses] = useState<{ chapter: Chapter; verses: Verse[] }[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const expectedKey =
+    currentBook && compareTranslationId && chapters.length > 0 && chapters[0]?.book_id === currentBook.id
+      ? `${currentBook.id}:${compareTranslationId}:${chapters.length}`
+      : null;
+
+  const [compareState, setCompareState] = useState<{
+    key: string | null;
+    data: { chapter: Chapter; verses: Verse[] }[];
+  }>({ key: null, data: [] });
+
+  const allChapterVerses = useMemo(
+    () => (compareState.key === expectedKey ? compareState.data : []),
+    [compareState, expectedKey],
+  );
+  const isLoading = Boolean(expectedKey && compareState.key !== expectedKey);
 
   // Auto-pick the translation immediately after the active one on first open
   useEffect(() => {
     if (compareTranslationId || !activeTranslation || !translations.length) return;
-    const idx = translations.findIndex(t => t.id === activeTranslation.id);
+    const idx = translations.findIndex((t) => t.id === activeTranslation.id);
     const next = translations[idx + 1] ?? translations[idx - 1];
     if (next) setCompareTranslationId(next.id);
-  }, [compareTranslationId, activeTranslation?.id, translations.length]);
+  }, [compareTranslationId, activeTranslation, translations, setCompareTranslationId]);
 
-  // Load all chapters in the compare translation — mirrors what the main reader does
+  // Load all chapters in the compare translation via batched queries (not 150 N+1 requests)
   useEffect(() => {
-    if (!currentBook || !compareTranslationId || !chapters.length) return;
+    if (!expectedKey || !compareTranslationId) return;
+
+    const controller = new AbortController();
     let cancelled = false;
-    setIsLoading(true);
-    Promise.all(
-      chapters.map(ch => fetchVerses(ch.id, compareTranslationId).then(verses => ({ chapter: ch, verses })))
-    ).then(results => {
-      if (cancelled) return;
-      setAllChapterVerses(results.sort((a, b) => a.chapter.number - b.chapter.number));
-    }).finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
-  }, [currentBook?.id, compareTranslationId, chapters.length]);
+
+    fetchBookVerses(chapters, compareTranslationId, controller.signal)
+      .then((results) => {
+        if (cancelled) return;
+        setCompareState({ key: expectedKey, data: results });
+      })
+      .catch((err) => {
+        if (!cancelled && !controller.signal.aborted) {
+          console.error("[compare] failed to load verses:", err);
+          setCompareState({ key: expectedKey, data: [] });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [expectedKey, compareTranslationId, chapters]);
+
+  const versesByChapterId = useMemo(() => {
+    const map = new Map<number, Verse[]>();
+    for (const item of allChapterVerses) map.set(item.chapter.id, item.verses);
+    return map;
+  }, [allChapterVerses]);
 
   if (!currentBook) return null;
 
   return (
     <div className="flex flex-col gap-8 pb-16 w-full">
-      {chapters.map(chapter => {
-        const found = allChapterVerses.find(acv => acv.chapter.id === chapter.id);
+      {chapters.map((chapter) => {
+        const verses = versesByChapterId.get(chapter.id);
         return (
-          <ChapterBlock
+          <div
             key={chapter.id}
-            bookId={currentBook.id}
-            chapterNumber={chapter.number}
-            verses={found?.verses ?? []}
-            isLoading={isLoading && !found}
-            isEmpty={!isLoading && !!found && found.verses.length === 0}
-          />
+            style={{ contentVisibility: "auto", containIntrinsicSize: "auto 900px" }}
+          >
+            <ChapterBlock
+              bookId={currentBook.id}
+              chapterNumber={chapter.number}
+              verses={verses ?? []}
+              isLoading={isLoading && verses === undefined}
+              isEmpty={!isLoading && verses !== undefined && verses.length === 0}
+            />
+          </div>
         );
       })}
     </div>
@@ -790,15 +806,27 @@ function CompareContent() {
 // ── Concordance (cross-references) content ───────────────────────────────────
 
 function ConcordanceContent() {
-  const currentBook  = useBibleStore(s => s.currentBook);
-  const books        = useBibleStore(s => s.books);
-  const [searchParams] = useSearchParams();
-  const navigate     = useNavigate();
-  const chapterNum   = parseInt(searchParams.get("ch") ?? "1");
+  const currentBook = useBibleStore((s) => s.currentBook);
+  const books       = useBibleStore((s) => s.books);
+  const chapterNum  = useReaderUIStore((s) => s.activeChapter);
+  const openTab     = useTabsStore((s) => s.openTab);
 
-  const refs        = useResourcesStore(s => s.crossRefs);
-  const verseTexts  = useResourcesStore(s => s.crossRefVerseTexts);
-  const isLoading   = useResourcesStore(s => s.isLoadingCrossRefs);
+  const refs       = useResourcesStore((s) => s.crossRefs);
+  const verseTexts = useResourcesStore((s) => s.crossRefVerseTexts);
+  const isLoading  = useResourcesStore((s) => s.isLoadingCrossRefs);
+
+  const booksById = useMemo(() => {
+    const map = new Map(books.map((b) => [b.id, b]));
+    return map;
+  }, [books]);
+
+  const groupedEntries = useMemo(() => {
+    const byVerse: Record<number, CrossReference[]> = {};
+    for (const r of refs) {
+      (byVerse[r.from_verse] ??= []).push(r);
+    }
+    return Object.entries(byVerse).sort(([a], [b]) => Number(a) - Number(b));
+  }, [refs]);
 
   if (!currentBook) {
     return (
@@ -813,92 +841,98 @@ function ConcordanceContent() {
   if (!refs.length) {
     return (
       <div className="flex flex-1 items-center justify-center py-16">
-        <EmptyState icon={CrossRef} title="No cross-references" description={`No cross-references found for ${currentBook.name} chapter ${chapterNum}`} />
+        <EmptyState
+          icon={CrossRef}
+          title="No cross-references"
+          description={`No cross-references found for ${currentBook.name} chapter ${chapterNum}`}
+        />
       </div>
     );
   }
 
-  // Group by source verse
-  const byVerse = refs.reduce<Record<number, CrossReference[]>>((acc, r) => {
-    (acc[r.from_verse] ??= []).push(r);
-    return acc;
-  }, {});
-
   return (
     <div className="flex flex-col gap-6">
-      {Object.entries(byVerse)
-        .sort(([a], [b]) => Number(a) - Number(b))
-        .map(([verseNum, verseRefs]) => (
-          <div key={verseNum}>
-            <p className="text-base font-semibold text-text-primary mb-2">
-              Verse {verseNum}
-            </p>
-            <div className="flex flex-col gap-3">
-              {verseRefs.map(ref => {
-                const targetBook = books.find(b => b.id === ref.to_book_id);
-                const range = ref.to_verse_end !== ref.to_verse_start
+      {groupedEntries.map(([verseNum, verseRefs]) => (
+        <div key={verseNum}>
+          <p className="text-base font-semibold text-text-primary mb-2">
+            Verse {verseNum}
+          </p>
+          <div className="flex flex-col gap-3">
+            {verseRefs.map((ref) => {
+              const targetBook = booksById.get(ref.to_book_id);
+              const range =
+                ref.to_verse_end !== ref.to_verse_start
                   ? `${ref.to_verse_start}–${ref.to_verse_end}`
                   : `${ref.to_verse_start}`;
-                const label = targetBook
-                  ? `${targetBook.abbreviation} ${ref.to_chapter}:${range}`
-                  : `${ref.to_chapter}:${range}`;
-                const verseText = verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start}`];
-                return (
-                  <button
-                    key={ref.id}
-                    type="button"
-                    className="text-left group"
-                    onClick={() => navigate(`/app/reader/${ref.to_book_id}?ch=${ref.to_chapter}&v=${ref.to_verse_start}`)}
-                  >
-                    <p className="text-sm font-semibold text-text-brand group-hover:underline mb-0.5">{label}</p>
-                    {verseText && (
-                      <p className="text-sm text-text-muted leading-relaxed line-clamp-2">{verseText}</p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+              const label = targetBook
+                ? `${targetBook.abbreviation} ${ref.to_chapter}:${range}`
+                : `${ref.to_chapter}:${range}`;
+              const verseText = verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start}`];
+              return (
+                <button
+                  key={ref.id}
+                  type="button"
+                  className="text-left group cursor-pointer"
+                  onClick={() => {
+                    localStorage.setItem(`berrie-pos-${ref.to_book_id}`, String(ref.to_chapter));
+                    openTab({
+                      type: "reader",
+                      label: targetBook?.name ?? `Book ${ref.to_book_id}`,
+                      params: { bookId: String(ref.to_book_id) },
+                    });
+                  }}
+                >
+                  <p className="text-sm font-semibold text-text-brand group-hover:underline mb-0.5">{label}</p>
+                  {verseText && (
+                    <p className="text-sm text-text-muted leading-relaxed line-clamp-2">{verseText}</p>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        ))}
+        </div>
+      ))}
     </div>
   );
 }
 
 // ── ResourcesPanelContent ──────────────────────────────────────────────────────
 
-export function ResourcesPanelContent() {
-  const { resources, commentaries, activeTab: activeTabRaw, loadResources } = useResourcesStore();
+export function ResourcesPanelContent({ scrollSync }: { scrollSync?: CompareScrollController }) {
+  const resourcesCount = useResourcesStore((s) => s.resources.length);
+  const hasCommentaryResources = useResourcesStore((s) => s.commentaries.length > 0);
+  const activeTab = useResourcesStore((s) => s.activeTab);
+  const loadResources = useResourcesStore((s) => s.loadResources);
   const panelScrollRef = useRef<HTMLDivElement>(null);
 
-  const hasCommentaryResources = commentaries.length > 0;
-  const activeTab = (activeTabRaw as PanelTab) ?? "commentary";
-
   useEffect(() => {
-    if (!resources.length) loadResources();
-  }, []);
+    if (resourcesCount === 0) void loadResources();
+  }, [resourcesCount, loadResources]);
 
-  // Register compare scroll container + bidirectional sync with main reader
+  // Register compare scroll container + bidirectional sync scoped to this Reader instance
   useEffect(() => {
+    if (!scrollSync) return;
     if (activeTab !== "compare") {
-      registerCompareScroll(null);
+      scrollSync.registerCompareScroll(null);
       return;
     }
     const el = panelScrollRef.current;
     if (!el) return;
-    registerCompareScroll(el);
-    el.addEventListener("scroll", onCompareScroll, { passive: true });
+    scrollSync.registerCompareScroll(el);
+    const handler = () => scrollSync.onCompareScroll();
+    el.addEventListener("scroll", handler, { passive: true });
     return () => {
-      el.removeEventListener("scroll", onCompareScroll);
-      registerCompareScroll(null);
+      el.removeEventListener("scroll", handler);
+      scrollSync.registerCompareScroll(null);
     };
-  }, [activeTab]);
+  }, [activeTab, scrollSync]);
 
   return (
     <div className="flex flex-col px-2 pt-12 items-center overflow-visible w-full h-full">
       <SelectionContainer ref={panelScrollRef} className="flex flex-col flex-1 w-full overflow-y-auto gap-8 scrollbar-none">
-        {activeTab === "commentary"  && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
+        {activeTab === "commentary" && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
         {activeTab === "concordance" && <ConcordanceContent />}
-        {activeTab === "compare"     && <CompareContent />}
+        {activeTab === "compare" && <CompareContent />}
       </SelectionContainer>
     </div>
   );
@@ -907,30 +941,44 @@ export function ResourcesPanelContent() {
 // ── ResourcesPanelActions — full-width header row ──────────────────────────────
 
 export function ResourcesPanelActions() {
-  const { activeTab, setActiveTab, resources, commentaries, activeCommentaryId, setActiveCommentary, compareTranslationId, setCompareTranslationId } = useResourcesStore();
-  const translations      = useBibleStore(s => s.translations);
-  const activeTranslation = useBibleStore(s => s.activeTranslation);
+  const activeTab               = useResourcesStore((s) => s.activeTab);
+  const setActiveTab            = useResourcesStore((s) => s.setActiveTab);
+  const resources               = useResourcesStore((s) => s.resources);
+  const commentaries            = useResourcesStore((s) => s.commentaries);
+  const activeCommentaryId      = useResourcesStore((s) => s.activeCommentaryId);
+  const setActiveCommentary     = useResourcesStore((s) => s.setActiveCommentary);
+  const compareTranslationId    = useResourcesStore((s) => s.compareTranslationId);
+  const setCompareTranslationId = useResourcesStore((s) => s.setCompareTranslationId);
+  const translations            = useBibleStore((s) => s.translations);
+  const activeTranslation       = useBibleStore((s) => s.activeTranslation);
+
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos]   = useState({ top: 0, right: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
 
-  const commentaryResources    = resources.filter(r => r.type === "commentary");
-  const activeCommentary       = commentaries.find(c => c.id === activeCommentaryId);
-  const activeResource         = resources.find(r => r.id === activeCommentary?.resource_id);
-  const activeResourceId       = activeCommentary?.resource_id ?? null;
-  const compareTranslation     = translations.find(t => t.id === compareTranslationId);
-  const compareOptions         = translations.filter(t => t.id !== activeTranslation?.id);
+  const commentaryResources = useMemo(
+    () => resources.filter((r) => r.type === "commentary"),
+    [resources],
+  );
+  const activeCommentary = commentaries.find((c) => c.id === activeCommentaryId);
+  const activeResource   = resources.find((r) => r.id === activeCommentary?.resource_id);
+  const activeResourceId = activeCommentary?.resource_id ?? null;
+  const compareTranslation = translations.find((t) => t.id === compareTranslationId);
+  const compareOptions = useMemo(
+    () => translations.filter((t) => t.id !== activeTranslation?.id),
+    [translations, activeTranslation?.id],
+  );
 
   function handleTrigger() {
     if (triggerRef.current) {
       const r = triggerRef.current.getBoundingClientRect();
       setMenuPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
     }
-    setMenuOpen(v => !v);
+    setMenuOpen((v) => !v);
   }
 
   function handleSelectCommentary(resourceId: number) {
-    const commentary = commentaries.find(c => c.resource_id === resourceId);
+    const commentary = commentaries.find((c) => c.resource_id === resourceId);
     if (commentary) setActiveCommentary(commentary.id);
   }
 
@@ -939,7 +987,7 @@ export function ResourcesPanelActions() {
       <ToggleGroup
         variant="toggle"
         value={activeTab ?? "commentary"}
-        onChange={(v) => { setActiveTab(v as any); setMenuOpen(false); }}
+        onChange={(v) => { setActiveTab(v as ResourceTab); setMenuOpen(false); }}
         options={TABS.map((t) => ({ label: t.label, value: t.value }))}
       />
       {activeTab === "commentary" && commentaryResources.length > 0 && (
