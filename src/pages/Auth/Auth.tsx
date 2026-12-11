@@ -297,12 +297,12 @@ export function Auth() {
                     autoFocus
                   />
 
-                  {error && <p className="text-xs text-red-500 text-center">{error}</p>}
+                  {error && <p className="text-xs text-danger text-center">{error}</p>}
 
                   <div className="flex flex-col items-center gap-2">
                     <p className="text-sm text-text-primary">Didn't receive the email?</p>
                     {resent ? (
-                      <p className="text-xs text-green-600">Code sent!</p>
+                      <p className="text-xs text-success">Code sent!</p>
                     ) : (
                       <Button
                         variant="primary"
@@ -345,7 +345,7 @@ export function Auth() {
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                   />
-                  {error && <p className="text-xs text-red-500">{error}</p>}
+                  {error && <p className="text-xs text-danger">{error}</p>}
                   <Button
                     type="submit"
                     variant="brand"

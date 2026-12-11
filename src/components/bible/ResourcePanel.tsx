@@ -191,7 +191,7 @@ function classifyParagraphs(html: string): string {
   html = html.replace(
     /<p([^>]*)>\s*<sup[^>]*>\[(\d+)\]<\/sup>([\s\S]*?)<\/p>/gi,
     (_m, attrs, num, rest) =>
-      `<p${attrs} class="c-footnote"><sup style="font-size:0.75em;color:#3d89f1;font-weight:600">[${num}]</sup>${rest}</p>`,
+      `<p${attrs} class="c-footnote"><sup style="font-size:0.75em;color:var(--color-text-brand);font-weight:600">[${num}]</sup>${rest}</p>`,
   );
 
   html = html.replace(
@@ -228,7 +228,7 @@ function transformCommentaryHtml(html: string): string {
 
   html = html.replace(
     /\[(\d+)\]/g,
-    '<sup style="font-size:0.7em;color:#3d89f1;font-weight:600;cursor:default">[$1]</sup>',
+    '<sup style="font-size:0.7em;color:var(--color-text-brand);font-weight:600;cursor:default">[$1]</sup>',
   );
 
   html = classifyParagraphs(html);
@@ -236,16 +236,16 @@ function transformCommentaryHtml(html: string): string {
   html = html.replace(
     /([֐-׿יִ-ﭏ]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
     function (_m: string, script: string, _ws: string, translit: string) {
-      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020;direction:rtl;unicode-bidi:isolate">' + script + "</span>";
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + "</span>" : s;
+      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary);direction:rtl;unicode-bidi:isolate">' + script + "</span>";
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + "</span>" : s;
     },
   );
 
   html = html.replace(
     /([Ͱ-Ͽἀ-῿]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
     function (_m: string, script: string, _ws: string, translit: string) {
-      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020">' + script + "</span>";
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + "</span>" : s;
+      const s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary)">' + script + "</span>";
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + "</span>" : s;
     },
   );
 
@@ -645,7 +645,7 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
             </p>
           )}
           <div
-            className="commentary-content show text-base font-medium text-text-primary leading-8
+            className="commentary-content text-base font-medium text-text-primary leading-8
               [&_p]:mb-5 [&_p:last-child]:mb-0
               [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
               [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2

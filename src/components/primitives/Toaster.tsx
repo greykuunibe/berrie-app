@@ -7,11 +7,11 @@ import type { ToastItem, ToastType } from "@/stores/toast.store";
 // ── Per-type action color ────────────────────────────────────────────────────
 
 const TYPE_CONFIG: Record<ToastType, { color: string }> = {
-  success: { color: "#4ade80" },
-  error:   { color: "#f87171" },
-  warning: { color: "#facc15" },
-  info:    { color: "#94a3b8" },
-  loading: { color: "#94a3b8" },
+  success: { color: "var(--color-success)" },
+  error:   { color: "var(--color-danger)" },
+  warning: { color: "var(--color-warning)" },
+  info:    { color: "var(--color-text-muted)" },
+  loading: { color: "var(--color-text-muted)" },
 };
 
 // ── Single toast pill ─────────────────────────────────────────────────────────
@@ -33,11 +33,11 @@ function Toast({ toast }: { toast: ToastItem }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.95 }}
       transition={{ type: "spring", duration: 0.3, bounce: 0.1 }}
-      className="flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg max-w-sm w-full"
-      style={{ background: "#1c1c1e", color: "#f5f5f4" }}
+      className="flex items-center gap-3 px-4 py-3 rounded-xl border border-border-gray-1 shadow-lg max-w-sm w-full"
+      style={{ background: "#1d1a19", color: "var(--color-text-primary)" }}
     >
       {/* Message */}
-      <p className="flex-1 text-sm font-medium leading-snug" style={{ color: "#f5f5f4" }}>
+      <p className="flex-1 text-sm font-medium leading-snug text-text-primary">
         {toast.message}
       </p>
 

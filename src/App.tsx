@@ -14,8 +14,8 @@ function RouteSpinner() {
   return (
     <>
       <style>{`@keyframes _spin { to { transform: rotate(360deg); } }`}</style>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
-        <div style={{ width: 24, height: 24, borderRadius: "50%", border: "2px solid #d1d5db", borderTopColor: "#6b7280", animation: "_spin 0.7s linear infinite" }} />
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", backgroundColor: "var(--color-surface-0)" }}>
+        <div style={{ width: 24, height: 24, borderRadius: "50%", border: "2px solid var(--color-border-gray-2)", borderTopColor: "var(--color-brand)", animation: "_spin 0.7s linear infinite" }} />
       </div>
     </>
   );

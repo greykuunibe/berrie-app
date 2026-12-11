@@ -12,7 +12,7 @@ function ensureHighlightStyles() {
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = Object.entries(HIGHLIGHT_COLORS)
-    .map(([name, { bg }]) => `::highlight(berrie-hl-${name}) { background-color: ${bg}; }`)
+    .map(([name, { bg }]) => `::highlight(berrie-hl-${name}) { background-color: ${bg}; color: var(--color-text-primary); }`)
     .join("\n");
   document.head.appendChild(style);
 }

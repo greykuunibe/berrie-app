@@ -5,7 +5,10 @@ import { CopyOutline, ShareOutline, AddNoteOutline, Upload } from "@Icons";
 import { toast } from "@/lib/toast";
 import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_ORDER, type HighlightColor } from "./highlight";
 
-const WHITE_SWATCH = { bg: "#FFFFFF", border: "#E7E5E4" };
+const CLEAR_SWATCH = {
+  bg: "linear-gradient(135deg, var(--color-surface-0) 44%, var(--color-text-muted) 44%, var(--color-text-muted) 56%, var(--color-surface-0) 56%)",
+  border: "var(--color-border-gray-2)",
+};
 
 // ── TextSelectionToolbar ──────────────────────────────────────────────────────
 
@@ -67,7 +70,7 @@ export function TextSelectionToolbar({
               key={label}
               type="button"
               onClick={action}
-              className="flex flex-col items-center gap-1 px-3 py-3 w-full rounded-lg bg-surface-0 transition-colors cursor-pointer"
+              className="flex flex-col items-center gap-1 px-3 py-3 w-full rounded-lg bg-surface-0 hover:bg-surface-2 transition-colors cursor-pointer"
             >
               <Icon icon={icon} size={24} color="muted" />
               <span className="text-xs text-text-muted">{label}</span>
@@ -83,14 +86,14 @@ export function TextSelectionToolbar({
             onClick={() => onHighlight(null)}
             className="w-7 h-7 rounded-full cursor-pointer shrink-0 transition-transform hover:scale-110"
             style={{
-              background: WHITE_SWATCH.bg,
-              border: `1.5px solid ${WHITE_SWATCH.border}`,
-              outline: activeColor === null ? "2px solid #3d89f1" : undefined,
+              background: CLEAR_SWATCH.bg,
+              border: `1.5px solid ${CLEAR_SWATCH.border}`,
+              outline: activeColor === null ? "2px solid var(--color-border-brand)" : undefined,
               outlineOffset: activeColor === null ? 1 : undefined,
             }}
           />
           {HIGHLIGHT_COLOR_ORDER.map((c) => {
-            const { bg, border } = HIGHLIGHT_COLORS[c];
+            const { swatch, border } = HIGHLIGHT_COLORS[c];
             return (
               <button
                 key={c}
@@ -99,9 +102,9 @@ export function TextSelectionToolbar({
                 onClick={() => onHighlight(c)}
                 className="w-7 h-7 rounded-full cursor-pointer shrink-0 transition-transform hover:scale-110"
                 style={{
-                  background: bg,
+                  background: swatch,
                   border: `1.5px solid ${border}`,
-                  outline: activeColor === c ? "2px solid #3d89f1" : undefined,
+                  outline: activeColor === c ? "2px solid var(--color-border-brand)" : undefined,
                   outlineOffset: activeColor === c ? 1 : undefined,
                 }}
               />

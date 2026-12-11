@@ -29,7 +29,7 @@ export function TabBar() {
           >
             {tab.label}
             <span
-              className={`inline-flex items-center justify-center ml-1 rounded-sm transition-all hover:bg-black/10 p-0.5 ${
+              className={`inline-flex items-center justify-center ml-1 rounded-sm transition-all hover:bg-surface-3 p-0.5 ${
                 isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
               }`}
               onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}

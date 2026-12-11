@@ -272,7 +272,7 @@ export const ChapterBlock = memo(function ChapterBlock({
                   data-chapter={chapterNumber}
                   data-verse={v.number}
                   style={{
-                    backgroundColor: isCommentaryHighlighted ? "#fef999" : undefined,
+                    backgroundColor: isCommentaryHighlighted ? "var(--color-highlight-commentary)" : undefined,
                     borderRadius: "6px",
                     transition: "background-color 0.3s ease",
                   }}

@@ -57,7 +57,7 @@ export function OTPInput({
     "text-text-primary bg-surface-1",
     "border rounded-xl element-box-shadow outline-none transition-colors",
     error
-      ? "border-red-400 focus:border-red-500"
+      ? "border-danger focus:border-danger"
       : "border-border-gray-1 focus:border-border-brand",
   ].join(" ");
 
