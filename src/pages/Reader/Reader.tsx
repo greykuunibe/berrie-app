@@ -353,7 +353,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
 
 
   return (
-    <div className="flex h-full pb-2 overflow-hidden">
+    <div className="flex bg-surface-0 h-full pb-2 overflow-hidden">
       {/* Left panel — desktop inline */}
       <AnimatePresence initial={false}>
         {!isCompact && leftPanelOpen && (
@@ -384,7 +384,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
       </AnimatePresence>
 
       {/* Center: scrollable chapter content */}
-      <div className="relative flex-3 min-w-0 h-full mx-2 overflow-hidden bg-white border border-border-gray-1 shadow-md rounded-3xl">
+      <div className="relative flex-3 min-w-0 h-full mx-2 overflow-hidden bg-surface-1 border border-border-gray-1 shadow-md rounded-3xl">
         {/* floating header */}
         <div className="absolute top-0 inset-x-0 z-10 flex items-center justify-end p-2">
           <ChapterPanelActions />

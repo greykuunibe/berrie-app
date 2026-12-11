@@ -179,7 +179,7 @@ function isLikelyLatin(text: string): boolean {
 
 // Mark paragraphs as Latin, footnote definitions, or scholarly notes
 function classifyParagraphs(html: string): string {
-  const LATIN_STYLE = `font-family:Georgia,'Times New Roman',serif;font-style:italic;color:#202020;`;
+  const LATIN_STYLE = `font-family:Georgia,'Times New Roman',serif;font-style:italic;color:var(--color-text-primary);`;
 
   // Step 1: Detect quoted Latin FIRST so multi-line quotes are wrapped as one unit
   // before line-level processing splits them apart
@@ -241,7 +241,7 @@ function transformCommentaryHtml(html: string): string {
   // 1a. Section headers — standalone <p> matching "Verses X–Y" or "Verse X [...]"
   html = html.replace(
     /(<p[^>]*>)\s*(Verses?\s+\d+(?:[–\-–]\d+)?(?:\s*\([^<)]+\))?)\s*(<\/p>)/gi,
-    '<p style="font-size:1.1em;font-weight:600;margin-top:1.5em;color:#202020">$2</p>',
+    '<p style="font-size:1.1em;font-weight:600;margin-top:1.5em;color:var(--color-text-primary)">$2</p>',
   );
 
   // 1b. All-caps section headings: "THE INCONVENIENCE OF THE INHERITANCE. (Num 36:1-13)"
@@ -250,7 +250,7 @@ function transformCommentaryHtml(html: string): string {
     const words = t.split(/\s+/);
     const capsWords = words.filter((w: string) => /^[A-Z][A-Z0-9,.'()-]*$/.test(w) && w.length > 1);
     if (capsWords.length >= 2 && capsWords.length / words.length >= 0.65) {
-      return `<p${attrs} style="font-size:1em;font-weight:700;letter-spacing:0.04em;margin-top:1.5em;color:#202020">${t}</p>`;
+      return `<p${attrs} style="font-size:1em;font-weight:700;letter-spacing:0.04em;margin-top:1.5em;color:var(--color-text-primary)">${t}</p>`;
     }
     return match;
   });
@@ -258,7 +258,7 @@ function transformCommentaryHtml(html: string): string {
   // 1c. Navigation / cross-reference lines: "Next: Deuteronomy Introduction"
   html = html.replace(
     /(<p[^>]*>)\s*(Next:\s+[^<]{1,120})\s*(<\/p>)/gi,
-    '<p style="font-size:0.875em;color:#838383;font-style:italic;margin-top:0.25em">$2</p>',
+    '<p style="font-size:0.875em;color:var(--color-text-muted);font-style:italic;margin-top:0.25em">$2</p>',
   );
 
   // 2. Footnote inline refs: [271] → styled superscript
@@ -274,8 +274,8 @@ function transformCommentaryHtml(html: string): string {
   html = html.replace(
     /([֐-׿יִ-ﭏ]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
     function(_m: string, script: string, _ws: string, translit: string) {
-      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020;direction:rtl;unicode-bidi:isolate">' + script + '</span>';
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + '</span>' : s;
+      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary);direction:rtl;unicode-bidi:isolate">' + script + '</span>';
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + '</span>' : s;
     }
   );
 
@@ -283,8 +283,8 @@ function transformCommentaryHtml(html: string): string {
   html = html.replace(
     /([Ͱ-Ͽἀ-῿]+)(\s+([a-z][a-zà-ÿ'-]{1,30}))?/g,
     function(_m: string, script: string, _ws: string, translit: string) {
-      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:#202020">' + script + '</span>';
-      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:#838383;font-size:0.9em">' + translit + '</span>' : s;
+      var s = '<span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-primary)">' + script + '</span>';
+      return translit ? s + ' <span style="font-family:Georgia,serif;font-style:italic;color:var(--color-text-muted);font-size:0.9em">' + translit + '</span>' : s;
     }
   );
 
@@ -293,6 +293,27 @@ function transformCommentaryHtml(html: string): string {
     /\b((?:\d+\s+)?[A-Z][a-z]{1,12}\.?\s+\d{1,3}:\d{1,3}(?:\s*[-–]\s*\d{1,3})?)\b/g,
     (match) => `<span class="verse-ref" data-ref="${match.replace(/"/g, "&quot;")}">${match}</span>`,
   );
+
+  // Distinguish quoted verse text from commentary when it appears with a reference
+  html = html.replace(/<p([^>]*)>([\s\S]*?)<\/p>/gi, (match, attrs: string, inner: string) => {
+    const text = inner.replace(/<[^>]+>/g, "");
+    const quote = /[“"]([^“”"]{15,1000})[”"]/.exec(text);
+    const reference = inner.match(/<span\b(?=[^>]*class=["'][^"']*\bverse-ref\b[^"']*["'])[^>]*>([\s\S]*?)<\/span>/i);
+    if (!quote || !reference) {
+      return match;
+    }
+
+    const surroundingText = `${text.slice(0, quote.index)} ${text.slice(quote.index + quote[0].length)}`
+      .replace(reference[1].replace(/<[^>]+>/g, ""), "")
+      .replace(/[\s,.;:()\[\]–—-]/g, "");
+    if (surroundingText) return match;
+
+    const classAttr = attrs.match(/\sclass=(["'])(.*?)\1/i);
+    const updatedAttrs = classAttr
+      ? attrs.replace(classAttr[0], ` class="${classAttr[2]} c-verse-quote"`)
+      : `${attrs} class="c-verse-quote"`;
+    return `<p${updatedAttrs}>${inner}</p>`;
+  });
 
   return html;
 }
@@ -448,25 +469,33 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
   useEffect(() => {
     if (!entryRefs.current.size) return;
 
+    const scrollRoot = contentWrapRef.current?.parentElement ?? null;
     const observer = new IntersectionObserver(
       () => {
+        const rootBounds = scrollRoot?.getBoundingClientRect();
+        const viewportTop = scrollRoot && rootBounds
+          ? rootBounds.top + scrollRoot.clientTop
+          : 0;
+        const viewportBottom = scrollRoot
+          ? viewportTop + scrollRoot.clientHeight
+          : window.innerHeight;
         const visible: { from: number; to: number }[] = [];
         entryRefs.current.forEach((el, idx) => {
           const entry = commentaryEntries[idx];
           if (!entry || entry.from_verse == null) return;
           const rect = el.getBoundingClientRect();
-          if (rect.top < window.innerHeight && rect.bottom > 0) {
+          if (rect.top < viewportBottom && rect.bottom > viewportTop) {
             visible.push({ from: entry.from_verse, to: entry.to_verse ?? entry.from_verse });
           }
         });
         setVerseRanges(visible);
       },
-      { threshold: 0 }
+      { root: scrollRoot, threshold: 0 }
     );
 
     entryRefs.current.forEach(el => observer.observe(el));
     return () => { observer.disconnect(); setVerseRanges([]); };
-  }, [commentaryEntries]);
+  }, [commentaryEntries, setVerseRanges]);
   const [popover, setPopover] = useState<{
     refText: string; text: string | null; loading: boolean; top: number; left: number;
   } | null>(null);
@@ -636,7 +665,7 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
               </p>
             )}
             <div
-              className="commentary-content show text-base font-medium text-text-primary leading-8
+              className="commentary-content text-base font-medium text-text-primary leading-8
                 [&_p]:mb-5 [&_p:last-child]:mb-0
                 [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
                 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2

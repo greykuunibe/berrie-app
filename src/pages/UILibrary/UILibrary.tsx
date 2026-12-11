@@ -44,7 +44,7 @@ export function UILibrary() {
   const [activeEmoji, setActiveEmoji] = useState<string>("");
 
   return (
-    <div className="h-screen overflow-y-auto pb-24 space-y-10 bg-white text-text-primary">
+    <div className="h-screen overflow-y-auto pb-24 space-y-10 bg-surface-0 text-text-primary">
       <div className="flex items-center sticky top-0 z-10 justify-between w-full max-w-5xl mx-auto py-2">
         <h1 className="text-xl font-medium">UI Library</h1>
         <Button variant="primary" size="sm" icon={Search}>Search</Button>

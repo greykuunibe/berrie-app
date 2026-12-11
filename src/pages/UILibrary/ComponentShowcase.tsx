@@ -27,7 +27,7 @@ export function ComponentShowcase({
       className="flex items-center justify-center mx-auto w-full max-w-2xl p-1 rounded-2xl border border-border-gray-1 bg-surface-1"
     >
       {/* Content area */}
-      <div className="scroll-mt-16 card-shadow mx-auto w-full overflow-hidden rounded-xl element-box-shadow border border-border-gray-1 bg-white">
+      <div className="scroll-mt-16 card-shadow mx-auto w-full overflow-hidden rounded-xl element-box-shadow border border-border-gray-1 bg-surface-1">
         <div className={flush ? "" : "flex flex-col items-center space-y-6 p-6"}>{children}</div>
         {/* Footer bar */}
         <div className="flex items-center justify-between gap-2 border-t border-border-gray-1 bg-surface-1 px-4 py-4">

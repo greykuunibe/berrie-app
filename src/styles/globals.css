@@ -15,21 +15,21 @@
   --color-brand: #3d89f1;
 
   /* SURFACE */
-  --color-surface-0: #f5f5f4;
-  --color-surface-1: #fdfdfd;
-  --color-surface-2: #eae8e7;
-  --color-surface-3: #dcdddf;
+  --color-surface-0: #262322;
+  --color-surface-1: #34312f;
+  --color-surface-2: #403c3a;
+  --color-surface-3: #4b4644;
 
   /* TEXT */
-  --color-text-primary: #202020;
-  --color-text-muted: #737373;
+  --color-text-primary: #efedeb;
+  --color-text-muted: #b3ada9;
   --color-text-inverted: #ffffff;
   --color-text-brand: #3d89f1;
 
   /* BORDERS */
-  --color-border-gray-0: #fafafa;
-  --color-border-gray-1: #e7e5e4;
-  --color-border-gray-2: #eae8e7;
+  --color-border-gray-0: #34312f;
+  --color-border-gray-1: #494442;
+  --color-border-gray-2: #514c4a;
   --color-border-brand: #3ea6f1;
 
   /* FONTS */
@@ -56,8 +56,8 @@
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  background: rgba(0, 0, 0, 0.04);
-  border: 1px solid rgba(0, 0, 0, 0.07);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 5px;
   padding: 0px 7px;
   white-space: nowrap;
@@ -68,13 +68,13 @@
   unicode-bidi: isolate;
   font-family: Georgia, serif;
   font-size: 1.05em;
-  color: #202020;
+  color: var(--color-text-primary);
 }
 
 .biblical-term__translit {
   font-style: italic;
   font-size: 0.82em;
-  color: #838383;
+  color: var(--color-text-muted);
   letter-spacing: 0.01em;
 }
 
@@ -84,7 +84,7 @@
 .commentary-content .c-latin {
   font-family: Georgia, 'Times New Roman', serif;
   font-style: italic;
-  color: #202020;
+  color: var(--color-text-primary);
   font-size: 1em;
 }
 
@@ -92,10 +92,10 @@
 .commentary-content .c-footnote {
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 0.82em;
-  color: #838383;
+  color: var(--color-text-muted);
   line-height: 1.6;
   padding-left: 10px;
-  border-left: 2px solid #e7e5e4;
+  border-left: 2px solid var(--color-border-gray-1);
 }
 
 /* Parenthetical scholarly (Note: ...) asides */
@@ -103,8 +103,8 @@
   font-family: Georgia, 'Times New Roman', serif;
   font-style: italic;
   font-size: 0.88em;
-  color: #6a6a6a;
-  background: rgba(0,0,0,0.025);
+  color: var(--color-text-muted);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 4px;
   padding: 6px 10px;
   display: block;
@@ -116,10 +116,22 @@
 .commentary-content .verse-ref {
   text-decoration: underline;
   text-decoration-style: solid;
-  text-decoration-color: #202020;
+  text-decoration-color: var(--color-text-primary);
   text-underline-offset: 3px;
   cursor: pointer;
   color: inherit;
+}
+
+/* Quoted verse text alongside a detected scripture reference */
+.commentary-content .c-verse-quote {
+  padding: 0.75rem 1rem;
+  border-left: 3px solid rgba(61, 137, 241, 0.45);
+  border-radius: 0 8px 8px 0;
+  background: rgba(61, 137, 241, 0.06);
+  color: var(--color-text-primary);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  line-height: 1.75;
 }
 
 /* LAYOUTDEBUGGING */
