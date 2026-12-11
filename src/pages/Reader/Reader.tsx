@@ -205,13 +205,16 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     prefetchCrossRefsForChapter,
   ]);
 
-  // Ensure the book and its chapters are selected/loaded
+  // Ensure the book and its chapters are selected/loaded (guarded against re-triggering while in-flight)
+  const requestedChaptersBookRef = useRef<number | null>(null);
   useEffect(() => {
     if (!book) return;
     if (currentBook?.id !== book.id) {
       selectBook(book);
     }
-    if (chapters.length === 0 || chapters[0]?.book_id !== book.id) {
+    const hasBookChapters = chapters.length > 0 && chapters[0]?.book_id === book.id;
+    if (!hasBookChapters && requestedChaptersBookRef.current !== book.id) {
+      requestedChaptersBookRef.current = book.id;
       void loadChapters(book.id);
     }
   }, [book, currentBook?.id, chapters, selectBook, loadChapters]);
