@@ -48,24 +48,105 @@ export class LRUCache<K, V> {
   }
 }
 
+interface InFlightEntry<T> {
+  promise: Promise<T>;
+  controller: AbortController;
+  subscribers: number;
+}
+
+const inFlightRequests = new Map<string, InFlightEntry<unknown>>();
+
+function createAbortError(): Error {
+  const err = new Error("The operation was aborted.");
+  err.name = "AbortError";
+  return err;
+}
+
 /**
- * Deduplicates concurrent in-flight async requests sharing the same key.
- * All callers receive the same promise; the entry is removed once settled.
+ * Deduplicates concurrent in-flight async requests with reference-counted AbortSignal.
+ *
+ * Unlike naively sharing a single caller's AbortSignal (which causes React StrictMode
+ * unmount-remount cycles or sibling unmounts to abort an active caller's request),
+ * the shared underlying AbortController only aborts when ALL active subscribers
+ * have aborted. If an aborted entry is evicted, the next caller starts cleanly.
  */
-const inFlightRequests = new Map<string, Promise<unknown>>();
+export function dedupeInFlight<T>(
+  key: string,
+  fetcher: (sharedSignal: AbortSignal) => Promise<T>,
+  callerSignal?: AbortSignal,
+): Promise<T> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
 
-export function dedupeInFlight<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  const existing = inFlightRequests.get(key);
-  if (existing) return existing as Promise<T>;
+  let entry = inFlightRequests.get(key) as InFlightEntry<T> | undefined;
 
-  const promise = fetcher().finally(() => {
-    if (inFlightRequests.get(key) === promise) {
-      inFlightRequests.delete(key);
-    }
+  if (!entry || entry.controller.signal.aborted) {
+    const controller = new AbortController();
+    const created: InFlightEntry<T> = {
+      controller,
+      subscribers: 0,
+      promise: Promise.resolve() as Promise<T>,
+    };
+    created.promise = fetcher(controller.signal).finally(() => {
+      if (inFlightRequests.get(key) === created) {
+        inFlightRequests.delete(key);
+      }
+    });
+    inFlightRequests.set(key, created);
+    entry = created;
+  }
+
+  entry.subscribers += 1;
+  const activeEntry = entry;
+
+  if (!callerSignal) {
+    return activeEntry.promise.finally(() => {
+      activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+    });
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    };
+
+    const onCallerAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+      if (activeEntry.subscribers === 0) {
+        // Evict immediately so a synchronous remount (e.g. StrictMode) starts a fresh request
+        if (inFlightRequests.get(key) === activeEntry) {
+          inFlightRequests.delete(key);
+        }
+        activeEntry.controller.abort();
+      }
+      reject(createAbortError());
+    };
+
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+        reject(err);
+      },
+    );
   });
-
-  inFlightRequests.set(key, promise);
-  return promise;
 }
 
 /**

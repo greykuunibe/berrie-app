@@ -1,8 +1,7 @@
 import { memo, useCallback, type ReactNode } from "react";
 import { Icon } from "@components/primitives/Icons";
 import { Note } from "@Icons";
-import { HIGHLIGHT_COLORS } from "./TextSelectionToolbar";
-import type { HighlightColor } from "./TextSelectionToolbar";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlight";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

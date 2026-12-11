@@ -8,7 +8,7 @@ const POSTGREST_PAGE_SIZE = 1000;
  * Reads the current user ID from the local Supabase session without triggering
  * a live `/auth/v1/user` HTTP round-trip on every annotation write.
  */
-async function getSessionUserId(): Promise<string | null> {
+export async function getSessionUserId(): Promise<string | null> {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
   return data.session?.user?.id ?? null;
@@ -24,36 +24,41 @@ export async function fetchAnnotationsForBook(
   bookId: number,
   signal?: AbortSignal,
 ): Promise<{ highlights: DbVerseHighlight[]; notes: DbVerseNote[] }> {
-  return dedupeInFlight(`annotations:book:${bookId}`, async () => {
-    const fetchAllPages = async <T>(table: "verse_highlights" | "verse_notes"): Promise<T[]> => {
-      const all: T[] = [];
-      let offset = 0;
-      while (true) {
-        let query = supabase
-          .from(table)
-          .select("*")
-          .eq("book_id", bookId)
-          .order("created_at")
-          .range(offset, offset + POSTGREST_PAGE_SIZE - 1);
-        if (signal) query = query.abortSignal(signal);
+  return dedupeInFlight(
+    `annotations:book:${bookId}`,
+    async (sharedSignal) => {
+      const fetchAllPages = async <T>(table: "verse_highlights" | "verse_notes"): Promise<T[]> => {
+        const all: T[] = [];
+        let offset = 0;
+        while (true) {
+          if (sharedSignal.aborted) break;
+          const { data, error } = await supabase
+            .from(table)
+            .select("*")
+            .eq("book_id", bookId)
+            .order("created_at")
+            .order("id")
+            .range(offset, offset + POSTGREST_PAGE_SIZE - 1)
+            .abortSignal(sharedSignal);
 
-        const { data, error } = await query;
-        if (error) throw error;
-        const rows = (data ?? []) as T[];
-        all.push(...rows);
-        if (rows.length < POSTGREST_PAGE_SIZE) break;
-        offset += POSTGREST_PAGE_SIZE;
-      }
-      return all;
-    };
+          if (error) throw error;
+          const rows = (data ?? []) as T[];
+          all.push(...rows);
+          if (rows.length < POSTGREST_PAGE_SIZE) break;
+          offset += POSTGREST_PAGE_SIZE;
+        }
+        return all;
+      };
 
-    const [highlights, notes] = await Promise.all([
-      fetchAllPages<DbVerseHighlight>("verse_highlights"),
-      fetchAllPages<DbVerseNote>("verse_notes"),
-    ]);
+      const [highlights, notes] = await Promise.all([
+        fetchAllPages<DbVerseHighlight>("verse_highlights"),
+        fetchAllPages<DbVerseNote>("verse_notes"),
+      ]);
 
-    return { highlights, notes };
-  });
+      return { highlights, notes };
+    },
+    signal,
+  );
 }
 
 export async function fetchAnnotationsForChapter(
@@ -61,25 +66,37 @@ export async function fetchAnnotationsForChapter(
   chapterNumber: number,
   signal?: AbortSignal,
 ): Promise<{ highlights: DbVerseHighlight[]; notes: DbVerseNote[] }> {
-  return dedupeInFlight(`annotations:chapter:${bookId}:${chapterNumber}`, async () => {
-    const filter = { book_id: bookId, chapter_num: chapterNumber };
+  return dedupeInFlight(
+    `annotations:chapter:${bookId}:${chapterNumber}`,
+    async (sharedSignal) => {
+      const filter = { book_id: bookId, chapter_num: chapterNumber };
 
-    let hlQuery = supabase.from("verse_highlights").select("*").match(filter).order("created_at");
-    let noteQuery = supabase.from("verse_notes").select("*").match(filter).order("created_at");
-    if (signal) {
-      hlQuery = hlQuery.abortSignal(signal);
-      noteQuery = noteQuery.abortSignal(signal);
-    }
+      const [hlRes, noteRes] = await Promise.all([
+        supabase
+          .from("verse_highlights")
+          .select("*")
+          .match(filter)
+          .order("created_at")
+          .order("id")
+          .abortSignal(sharedSignal),
+        supabase
+          .from("verse_notes")
+          .select("*")
+          .match(filter)
+          .order("created_at")
+          .order("id")
+          .abortSignal(sharedSignal),
+      ]);
+      if (hlRes.error) throw hlRes.error;
+      if (noteRes.error) throw noteRes.error;
 
-    const [hlRes, noteRes] = await Promise.all([hlQuery, noteQuery]);
-    if (hlRes.error) throw hlRes.error;
-    if (noteRes.error) throw noteRes.error;
-
-    return {
-      highlights: (hlRes.data ?? []) as DbVerseHighlight[],
-      notes: (noteRes.data ?? []) as DbVerseNote[],
-    };
-  });
+      return {
+        highlights: (hlRes.data ?? []) as DbVerseHighlight[],
+        notes: (noteRes.data ?? []) as DbVerseNote[],
+      };
+    },
+    signal,
+  );
 }
 
 // ── Highlights ────────────────────────────────────────────────────────────────

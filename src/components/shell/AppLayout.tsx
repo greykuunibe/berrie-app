@@ -24,7 +24,13 @@ function TabContentRenderer({ tab }: { tab: Tab }) {
     case "bible-library":
       return <BibleLibrary />;
     case "reader":
-      return <Reader key={tab.id} tabId={tab.id} bookId={tab.params.bookId} />;
+      return (
+        <Reader
+          key={`${tab.id}:${tab.params.bookId ?? ""}`}
+          tabId={tab.id}
+          bookId={tab.params.bookId}
+        />
+      );
     case "notes-list":
     case "note":
       return <Notes />;

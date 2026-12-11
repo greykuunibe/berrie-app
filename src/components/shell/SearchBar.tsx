@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useCallback, useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@components/primitives";
@@ -46,12 +46,12 @@ export function SearchBar({ className }: { className?: string }) {
     requestAnimationFrame(() => wrapperRef.current?.querySelector("input")?.focus());
   }
 
-  function closeMenu() {
+  const closeMenu = useCallback(() => {
     setOpen(false);
     setQuery("");
     clearResults();
     if (debounceRef.current) clearTimeout(debounceRef.current);
-  }
+  }, [setQuery, clearResults]);
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
@@ -95,7 +95,7 @@ export function SearchBar({ className }: { className?: string }) {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [open]);
+  }, [open, closeMenu]);
 
   return (
     <div ref={wrapperRef} className={`${className ?? ""} ${!open ? "cursor-pointer" : ""}`.trim()} onClick={openMenu}>

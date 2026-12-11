@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, ButtonTrigger } from "@components/primitives";
@@ -75,29 +75,47 @@ export function CVSelector({
   const v = V[variant];
 
   // ── Pagination ───────────────────────────────────────────────────────────────
-  const [page, setPage] = useState(0);
-  const pageDir = useRef(0);
   const paginated = pageSize != null && items.length > pageSize;
   const totalPages = paginated ? Math.ceil(items.length / pageSize!) : 1;
+
+  const [navState, setNavState] = useState<{
+    page: number;
+    dir: number;
+    prevSelected: number | null;
+  }>(() => {
+    if (paginated && selected != null) {
+      const idx = items.indexOf(selected);
+      if (idx >= 0) return { page: Math.floor(idx / pageSize!), dir: 0, prevSelected: selected };
+    }
+    return { page: 0, dir: 0, prevSelected: selected };
+  });
+
+  // Synchronize page when `selected` prop changes (React-recommended render-time adjustment)
+  if (selected !== navState.prevSelected) {
+    let nextPage = navState.page;
+    let nextDir = navState.dir;
+    if (paginated && selected != null) {
+      const idx = items.indexOf(selected);
+      if (idx >= 0) {
+        const targetPage = Math.floor(idx / pageSize!);
+        if (targetPage !== navState.page) {
+          nextDir = targetPage > navState.page ? 1 : -1;
+          nextPage = targetPage;
+        }
+      }
+    }
+    setNavState({ page: nextPage, dir: nextDir, prevSelected: selected });
+  }
+
+  const page = Math.min(navState.page, Math.max(0, totalPages - 1));
+  const dir = navState.dir;
   const pageItems = paginated ? items.slice(page * pageSize!, (page + 1) * pageSize!) : items;
 
-  // Auto-navigate to the page containing the selected item
-  useEffect(() => {
-    if (!paginated || selected == null) return;
-    const idx = items.indexOf(selected);
-    if (idx < 0) return;
-    const targetPage = Math.floor(idx / pageSize!);
-    if (targetPage !== page) {
-      pageDir.current = targetPage > page ? 1 : -1;
-      setPage(targetPage);
-    }
-  }, [selected]);
-
   function goNext() {
-    if (page < totalPages - 1) { pageDir.current = 1; setPage(p => p + 1); }
+    if (page < totalPages - 1) setNavState((s) => ({ ...s, page: page + 1, dir: 1 }));
   }
   function goPrev() {
-    if (page > 0) { pageDir.current = -1; setPage(p => p - 1); }
+    if (page > 0) setNavState((s) => ({ ...s, page: page - 1, dir: -1 }));
   }
 
   // ── Collapsible open/pos ─────────────────────────────────────────────────────
@@ -161,7 +179,7 @@ export function CVSelector({
     return (
       <div className="flex items-center gap-1 shrink-0">
         <Button variant="ghost" size="sm" icon={ChevronLeft} iconButton iconSize={20} isDisabled={atStart} iconColor={atStart ? "muted" : "primary"} onClick={goPrev} />
-        <Button variant="ghost" size="sm" icon={CircleDot} iconButton iconSize={14} isDisabled={atStart} iconColor={atStart ? "muted" : "brand"} onClick={() => { pageDir.current = -1; setPage(0); }} />
+        <Button variant="ghost" size="sm" icon={CircleDot} iconButton iconSize={14} isDisabled={atStart} iconColor={atStart ? "muted" : "brand"} onClick={() => setNavState((s) => ({ ...s, page: 0, dir: -1 }))} />
         <Button variant="ghost" size="sm" icon={ChevronRight} iconButton iconSize={20} isDisabled={atEnd} iconColor={atEnd ? "muted" : "primary"} onClick={goNext} />
       </div>
     );
@@ -171,10 +189,10 @@ export function CVSelector({
     return (
       <>
         <div className="overflow-hidden w-full">
-          <AnimatePresence custom={pageDir.current} mode="wait" initial={false}>
+          <AnimatePresence custom={dir} mode="wait" initial={false}>
             <motion.div
               key={page}
-              custom={pageDir.current}
+              custom={dir}
               variants={slideVariants}
               initial="enter"
               animate="center"

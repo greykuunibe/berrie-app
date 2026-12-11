@@ -266,7 +266,38 @@ export function ShaderBackground({
       }, 0);
       pendingContextReleases.set(canvas, t);
     };
-  }, [activeColors, activeColorCount]);
+  }, [
+    activeColors,
+    activeColorCount,
+    scale,
+    intensity,
+    warp,
+    rotate,
+    drift,
+    detail,
+    contrast,
+    saturation,
+    vignette,
+    grain,
+    blur,
+    ts,
+    U.scale,
+    U.intensity,
+    U.paramA,
+    U.warp,
+    U.detail,
+    U.contrast,
+    U.brightness,
+    U.saturation,
+    U.hue,
+    U.vignette,
+    U.blur,
+    U.grain,
+    U.seed,
+    U.rotate,
+    U.drift,
+    U.oklab,
+  ]);
 
   return (
     <canvas
