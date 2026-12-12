@@ -13,6 +13,7 @@ import {
   FeatureCover,
   Icon,
   Menu,
+  MenuDivider,
   MenuItem,
   VerseCard,
 } from "@components/primitives";
@@ -25,6 +26,7 @@ import {
   Delete,
   Download,
   DragHandle,
+  Edit,
   Italic,
   More,
   Share,
@@ -34,14 +36,19 @@ import {
 import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useBibleStore } from "@/stores/bible.store";
+import { fetchBooks, fetchTranslations } from "@/lib/bible.service";
+import {
+  parseAtVerseReference,
+  resolveAtVerseReference,
+  resolveVerseByIds,
+} from "@/lib/verse-reference";
 import {
   formatFileSize,
   getBlockTintStyle,
   NOTE_COLOR_SWATCHES,
 } from "@/lib/note-templates";
 import { toast } from "@/lib/toast";
-import type { BlockAlign, BlockTint, NoteBlock, NoteBlockType } from "@/types";
-import { BibleVersePickerModal, type SelectedBibleVerse } from "./BibleVersePickerModal";
+import type { BlockAlign, BlockTint, Book, NoteBlock, NoteBlockType, Translation } from "@/types";
 import { SLASH_COMMANDS, type BlockOption } from "./block-options";
 
 export interface NoteBlockEditorHandle {
@@ -237,6 +244,8 @@ export const NoteBlockEditor = forwardRef<
 
   const openTab = useTabsStore((s) => s.openTab);
   const books = useBibleStore((s) => s.books);
+  const translations = useBibleStore((s) => s.translations);
+  const activeTranslation = useBibleStore((s) => s.activeTranslation);
   const selectBook = useBibleStore((s) => s.selectBook);
   const loadChapters = useBibleStore((s) => s.loadChapters);
 
@@ -256,13 +265,8 @@ export const NoteBlockEditor = forwardRef<
     selectedIndex: number;
   } | null>(null);
 
-  const [versePickerTarget, setVersePickerTarget] = useState<{
-    mode: "insert" | "edit";
-    blockId: string | null;
-    initialBookId?: number;
-    initialChapter?: number;
-    initialVerse?: number;
-  } | null>(null);
+  const [translationMenuBlockId, setTranslationMenuBlockId] = useState<string | null>(null);
+  const [resolvingVerseBlockId, setResolvingVerseBlockId] = useState<string | null>(null);
 
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
@@ -368,9 +372,9 @@ export const NoteBlockEditor = forwardRef<
     inputRefs.current.forEach((el) => autoResize(el));
   }, [sortedBlocks]);
 
-  // Close block action menu or slash menu on outside click
+  // Close block action menu, slash menu, floating toolbar, or translation menu on outside click
   useEffect(() => {
-    if (!blockMenuId && !slashMenu && !floatingToolbar) return;
+    if (!blockMenuId && !slashMenu && !floatingToolbar && !translationMenuBlockId) return;
     function onDown(e: MouseEvent) {
       const target = e.target as HTMLElement;
       if (blockMenuId && !target.closest("[data-block-menu]")) {
@@ -382,10 +386,13 @@ export const NoteBlockEditor = forwardRef<
       if (floatingToolbar && !target.closest("[data-note-selection-toolbar]")) {
         setFloatingToolbar(null);
       }
+      if (translationMenuBlockId && !target.closest("[data-verse-translation-menu]")) {
+        setTranslationMenuBlockId(null);
+      }
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [blockMenuId, slashMenu, floatingToolbar]);
+  }, [blockMenuId, slashMenu, floatingToolbar, translationMenuBlockId]);
 
   const focusBlockInput = useCallback((blockId: string, toEnd = true) => {
     requestAnimationFrame(() => {
@@ -495,6 +502,103 @@ export const NoteBlockEditor = forwardRef<
     ],
   );
 
+  const startAtVerseInput = useCallback(
+    async (explicitBlockId?: string | null) => {
+      const target = explicitBlockId
+        ? sortedBlocks.find((b) => b.id === explicitBlockId)
+        : getActiveBlock();
+      if (target && (explicitBlockId || isEmptyTextBlock(target))) {
+        await updateBlock(target.id, { type: "text", content: { text: "@" } });
+        onActiveBlockChange(target.id);
+        focusBlockInput(target.id, true);
+        return;
+      }
+      const created = await insertBlockAfter(
+        noteId,
+        target?.id ?? null,
+        "text",
+        { text: "@" },
+      );
+      if (created) {
+        onActiveBlockChange(created.id);
+        focusBlockInput(created.id, true);
+      }
+    },
+    [
+      focusBlockInput,
+      getActiveBlock,
+      insertBlockAfter,
+      isEmptyTextBlock,
+      noteId,
+      onActiveBlockChange,
+      sortedBlocks,
+      updateBlock,
+    ],
+  );
+
+  const commitAtVerseReference = useCallback(
+    async (
+      blockId: string,
+      rawText: string,
+      opts?: { insertNextLine?: boolean; silentIfIncomplete?: boolean },
+    ): Promise<boolean> => {
+      const availableBooks = books.length > 0 ? books : await fetchBooks();
+      const parsed = parseAtVerseReference(rawText, availableBooks);
+      if (!parsed) {
+        if (!opts?.silentIfIncomplete && /\d/.test(rawText)) {
+          toast.error(`Could not parse verse "${rawText.trim()}" (try @matthew:1:4)`);
+        }
+        return false;
+      }
+
+      const availableTranslations =
+        translations.length > 0 ? translations : await fetchTranslations();
+      const translation = activeTranslation ?? availableTranslations[0];
+      if (!translation) {
+        toast.error("No Bible translation available");
+        return false;
+      }
+
+      setResolvingVerseBlockId(blockId);
+      try {
+        const resolved = await resolveAtVerseReference(parsed, translation);
+        if (!resolved) {
+          toast.error(`${parsed.reference} was not found in ${translation.abbreviation}`);
+          return false;
+        }
+        await updateBlock(blockId, {
+          type: "bible_verse",
+          content: { ...resolved },
+        });
+        if (opts?.insertNextLine) {
+          const created = await insertBlockAfter(noteId, blockId, "text", { text: "" });
+          if (created) {
+            onActiveBlockChange(created.id);
+            focusBlockInput(created.id, false);
+          }
+        } else {
+          onActiveBlockChange(blockId);
+        }
+        return true;
+      } catch {
+        toast.error(`Failed to load ${parsed.reference}`);
+        return false;
+      } finally {
+        setResolvingVerseBlockId((cur) => (cur === blockId ? null : cur));
+      }
+    },
+    [
+      activeTranslation,
+      books,
+      focusBlockInput,
+      insertBlockAfter,
+      noteId,
+      onActiveBlockChange,
+      translations,
+      updateBlock,
+    ],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -515,11 +619,7 @@ export const NoteBlockEditor = forwardRef<
         const replaceInPlace = Boolean(target && isEmptyTextBlock(target));
 
         if (type === "bible_verse" && !content) {
-          setVersePickerTarget(
-            replaceInPlace && target
-              ? { mode: "edit", blockId: target.id }
-              : { mode: "insert", blockId: afterId },
-          );
+          await startAtVerseInput();
           return;
         }
         if (type === "file" && !content) {
@@ -560,12 +660,7 @@ export const NoteBlockEditor = forwardRef<
         await handleInsertTable(rows, cols);
       },
       openVersePicker() {
-        const target = getActiveBlock();
-        if (target && isEmptyTextBlock(target)) {
-          setVersePickerTarget({ mode: "edit", blockId: target.id });
-        } else {
-          setVersePickerTarget({ mode: "insert", blockId: target?.id ?? null });
-        }
+        void startAtVerseInput();
       },
       openFilePicker() {
         const target = getActiveBlock();
@@ -592,6 +687,7 @@ export const NoteBlockEditor = forwardRef<
       onActiveBlockChange,
       onCreateSubPage,
       sortedBlocks,
+      startAtVerseInput,
       triggerFilePicker,
       updateBlock,
     ],
@@ -613,9 +709,7 @@ export const NoteBlockEditor = forwardRef<
     async (blockId: string, option: BlockOption) => {
       setSlashMenu(null);
       if (option.type === "bible_verse") {
-        // Clear the "/" text then open verse picker to turn this block into a verse
-        await updateBlock(blockId, { content: { text: "" } });
-        setVersePickerTarget({ mode: "edit", blockId });
+        await startAtVerseInput(blockId);
         return;
       }
       if (option.type === "file") {
@@ -639,6 +733,7 @@ export const NoteBlockEditor = forwardRef<
       focusBlockInput,
       onActiveBlockChange,
       onCreateSubPage,
+      startAtVerseInput,
       triggerFilePicker,
       updateBlock,
     ],
@@ -689,6 +784,26 @@ export const NoteBlockEditor = forwardRef<
         }
       }
 
+      // Auto-format `@book:chapter:verse ` on trailing space into a VerseCard
+      if (
+        block.type === "text" &&
+        nextText.startsWith("@") &&
+        nextText.endsWith(" ") &&
+        nextText.trim().length > 3
+      ) {
+        const parsed = parseAtVerseReference(nextText.trim(), books);
+        if (parsed) {
+          void updateBlock(block.id, {
+            content: { ...block.content, text: nextText.trim() },
+          });
+          void commitAtVerseReference(block.id, nextText.trim(), {
+            insertNextLine: false,
+            silentIfIncomplete: true,
+          });
+          return;
+        }
+      }
+
       void updateBlock(block.id, {
         content: { ...block.content, text: nextText },
       });
@@ -707,7 +822,16 @@ export const NoteBlockEditor = forwardRef<
         setSlashMenu(null);
       }
     },
-    [focusBlockInput, insertBlockAfter, noteId, onActiveBlockChange, slashMenu?.blockId, updateBlock],
+    [
+      books,
+      commitAtVerseReference,
+      focusBlockInput,
+      insertBlockAfter,
+      noteId,
+      onActiveBlockChange,
+      slashMenu?.blockId,
+      updateBlock,
+    ],
   );
 
   const handleTextPaste = useCallback(
@@ -838,9 +962,17 @@ export const NoteBlockEditor = forwardRef<
 
       const text = typeof block.content?.text === "string" ? block.content.text : "";
 
-      // Enter inserts next block (Shift+Enter inserts newline inside block)
+      // Enter converts @reference into a VerseCard, or inserts next block
       if (e.key === "Enter" && !e.shiftKey && block.type !== "code") {
         e.preventDefault();
+        if (block.type === "text" && text.trim().startsWith("@") && text.trim().length > 1) {
+          const ok = await commitAtVerseReference(block.id, text.trim(), {
+            insertNextLine: true,
+          });
+          if (ok) return;
+          // If the user typed a partial @reference with numbers, keep cursor here to fix it
+          if (/\d/.test(text)) return;
+        }
         // Empty list item exits back to plain text
         if (
           text === "" &&
@@ -906,6 +1038,7 @@ export const NoteBlockEditor = forwardRef<
     },
     [
       applySlashCommand,
+      commitAtVerseReference,
       deleteBlock,
       filteredSlashCommands,
       focusBlockInput,
@@ -939,27 +1072,41 @@ export const NoteBlockEditor = forwardRef<
     [],
   );
 
-  const handleConfirmVerse = useCallback(
-    async (verse: SelectedBibleVerse) => {
-      if (!versePickerTarget) return;
-      const payload = { ...verse };
-      if (versePickerTarget.mode === "edit" && versePickerTarget.blockId) {
-        await updateBlock(versePickerTarget.blockId, {
-          type: "bible_verse",
-          content: payload,
-        });
-      } else {
-        const created = await insertBlockAfter(
-          noteId,
-          versePickerTarget.blockId,
-          "bible_verse",
-          payload,
+  const handleSwitchVerseTranslation = useCallback(
+    async (block: NoteBlock, nextTranslation: Translation) => {
+      setTranslationMenuBlockId(null);
+      const c = block.content ?? {};
+      const bookId = typeof c.bookId === "number" ? c.bookId : 43;
+      const bookName = typeof c.bookName === "string" ? c.bookName : "John";
+      const chapter = typeof c.chapter === "number" ? c.chapter : 3;
+      const verse = typeof c.verse === "number" ? c.verse : 16;
+      const endVerse = typeof c.endVerse === "number" ? c.endVerse : undefined;
+
+      setResolvingVerseBlockId(block.id);
+      try {
+        const resolved = await resolveVerseByIds(
+          bookId,
+          bookName,
+          chapter,
+          verse,
+          endVerse,
+          nextTranslation,
         );
-        if (created) onActiveBlockChange(created.id);
+        if (!resolved) {
+          toast.error(`Passage unavailable in ${nextTranslation.abbreviation}`);
+          return;
+        }
+        await updateBlock(block.id, {
+          type: "bible_verse",
+          content: { ...resolved },
+        });
+      } catch {
+        toast.error(`Failed to switch to ${nextTranslation.abbreviation}`);
+      } finally {
+        setResolvingVerseBlockId((cur) => (cur === block.id ? null : cur));
       }
-      setVersePickerTarget(null);
     },
-    [insertBlockAfter, noteId, onActiveBlockChange, updateBlock, versePickerTarget],
+    [updateBlock],
   );
 
   const handleOpenVerseInReader = useCallback(
@@ -1161,7 +1308,10 @@ export const NoteBlockEditor = forwardRef<
                   <hr className="border-t border-border-gray-1" />
                 </div>
               ) : block.type === "bible_verse" ? (
-                <div className="py-1.5">
+                <div
+                  data-verse-translation-menu=""
+                  className="relative py-1.5"
+                >
                   <VerseCard
                     fullWidth
                     reference={
@@ -1172,7 +1322,13 @@ export const NoteBlockEditor = forwardRef<
                     translation={
                       typeof c.translation === "string" ? c.translation : "KJV"
                     }
-                    text={typeof c.text === "string" ? c.text : ""}
+                    text={
+                      resolvingVerseBlockId === block.id
+                        ? "Loading verse..."
+                        : typeof c.text === "string"
+                          ? c.text
+                          : ""
+                    }
                     onReferenceClick={() =>
                       handleOpenVerseInReader(
                         typeof c.bookId === "number" ? c.bookId : 43,
@@ -1181,18 +1337,59 @@ export const NoteBlockEditor = forwardRef<
                       )
                     }
                     onTranslationClick={() =>
-                      setVersePickerTarget({
-                        mode: "edit",
-                        blockId: block.id,
-                        initialBookId:
-                          typeof c.bookId === "number" ? c.bookId : undefined,
-                        initialChapter:
-                          typeof c.chapter === "number" ? c.chapter : undefined,
-                        initialVerse:
-                          typeof c.verse === "number" ? c.verse : undefined,
-                      })
+                      setTranslationMenuBlockId((cur) =>
+                        cur === block.id ? null : block.id,
+                      )
                     }
                   />
+                  {translationMenuBlockId === block.id && (
+                    <div
+                      className="absolute right-4 top-13 z-50"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Menu size="sm">
+                        {translations.map((t) => (
+                          <MenuItem
+                            key={t.id}
+                            label={t.abbreviation}
+                            selected={
+                              (typeof c.translation === "string"
+                                ? c.translation
+                                : "KJV") === t.abbreviation
+                            }
+                            onClick={() =>
+                              void handleSwitchVerseTranslation(block, t)
+                            }
+                          />
+                        ))}
+                        {translations.length > 0 && <MenuDivider />}
+                        <MenuItem
+                          icon={Edit}
+                          label="Edit reference"
+                          onClick={() => {
+                            setTranslationMenuBlockId(null);
+                            const bookName =
+                              typeof c.bookName === "string" ? c.bookName : "John";
+                            const chapter =
+                              typeof c.chapter === "number" ? c.chapter : 3;
+                            const verse =
+                              typeof c.verse === "number" ? c.verse : 16;
+                            const endVerse =
+                              typeof c.endVerse === "number"
+                                ? `-${c.endVerse}`
+                                : "";
+                            const inlineRef = `@${bookName}:${chapter}:${verse}${endVerse}`;
+                            void updateBlock(block.id, {
+                              type: "text",
+                              content: { text: inlineRef },
+                            });
+                            onActiveBlockChange(block.id);
+                            focusBlockInput(block.id, true);
+                          }}
+                        />
+                      </Menu>
+                    </div>
+                  )}
                 </div>
               ) : block.type === "page" ? (
                 <SubPageBlockView
@@ -1289,7 +1486,7 @@ export const NoteBlockEditor = forwardRef<
                                     block.type === "todo"
                                   ? "List item"
                                   : isActive || sortedBlocks.length === 1
-                                    ? "Type '/' for commands..."
+                                    ? "Type '/' for commands or '@matthew:1:4' for a verse..."
                                     : ""
                     }
                     className={`w-full bg-transparent outline-none resize-none overflow-hidden placeholder:text-text-muted/50 ${getTextAreaTypography(
@@ -1310,6 +1507,21 @@ export const NoteBlockEditor = forwardRef<
                   />
                 </div>
               )}
+              {block.type === "text" &&
+                typeof c.text === "string" &&
+                c.text.trim().startsWith("@") &&
+                (isActive || resolvingVerseBlockId === block.id) && (
+                  <AtVerseInlineHint
+                    rawText={c.text}
+                    books={books}
+                    isResolving={resolvingVerseBlockId === block.id}
+                    onCommit={(raw) => {
+                      void commitAtVerseReference(block.id, raw, {
+                        insertNextLine: false,
+                      });
+                    }}
+                  />
+                )}
             </div>
           </div>
         );
@@ -1567,20 +1779,57 @@ export const NoteBlockEditor = forwardRef<
           </div>,
           document.body,
         )}
-
-      {/* ── Bible Verse Picker Modal ── */}
-      {versePickerTarget && (
-        <BibleVersePickerModal
-          initialBookId={versePickerTarget.initialBookId}
-          initialChapter={versePickerTarget.initialChapter}
-          initialVerse={versePickerTarget.initialVerse}
-          onSelect={(v) => void handleConfirmVerse(v)}
-          onClose={() => setVersePickerTarget(null)}
-        />
-      )}
     </div>
   );
 });
+
+// ── Inline @reference Hint ────────────────────────────────────────────────────
+
+function AtVerseInlineHint({
+  rawText,
+  books,
+  isResolving,
+  onCommit,
+}: {
+  rawText: string;
+  books: Book[];
+  isResolving: boolean;
+  onCommit: (rawText: string) => void;
+}) {
+  const matched = parseAtVerseReference(rawText, books);
+
+  if (isResolving) {
+    return (
+      <div className="mt-1 px-1 text-xs text-text-muted">
+        Loading verse...
+      </div>
+    );
+  }
+
+  if (matched) {
+    return (
+      <button
+        type="button"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          onCommit(rawText);
+        }}
+        className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-0 border border-border-gray-1 text-xs font-medium text-text-brand hover:border-border-brand transition-colors cursor-pointer"
+      >
+        <span>Insert {matched.reference}</span>
+        <span className="text-text-muted font-normal">
+          · Press Enter or Space
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-1 px-1 text-xs text-text-muted">
+      Type a verse like @matthew:1:4 or @john 3:16 and press Enter
+    </div>
+  );
+}
 
 // ── Nested Sub-Page Block (FeatureCover size="xs" + underlined title) ─────────
 
