@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Button, ButtonTrigger } from "@components/primitives";
+import { Button, ButtonTrigger, NumberButton } from "@components/primitives";
 import { ChevronLeft, ChevronRight } from "@Icons";
 import { CircleDot } from "lucide-react";
 
@@ -13,20 +13,12 @@ const V = {
     popupW: "w-[400px]",
     btnMin: 56,
     title: "text-lg font-medium leading-none text-text-primary mb-2",
-    btnOuter: "flex items-center p-[3px] aspect-square bg-surface-0 border border-border-gray-1 element-box-shadow rounded-[11px] cursor-pointer",
-    btnInnerBase: "flex flex-1 self-stretch flex-col items-center justify-center rounded-lg",
-    btnInnerIdle: "bg-surface-1 border border-border-gray-1 element-box-shadow",
-    text: "text-2xl font-medium",
   },
   md: {
     card: "w-full p-2 gap-[10px] rounded-xl",
     popupW: "w-[305px]",
     btnMin: 40,
     title: "text-base font-medium leading-none text-text-primary mb-2",
-    btnOuter: "flex items-center p-0.5 aspect-square bg-surface-0 border border-border-gray-1 element-box-shadow rounded-lg cursor-pointer",
-    btnInnerBase: "flex flex-1 self-stretch flex-col items-center justify-center rounded-[6px]",
-    btnInnerIdle: "bg-surface-1 border border-border-gray-1 element-box-shadow",
-    text: "text-[18.6px] font-medium",
   },
 } as const;
 
@@ -39,7 +31,7 @@ const slideVariants = {
 // ── CVSelector ────────────────────────────────────────────────────────────────
 
 export interface CVSelectorProps {
-  title: string;
+  title?: string;
   variant?: "lg" | "md";
   plain?: boolean;
   items: number[];
@@ -140,33 +132,19 @@ export function CVSelector({
         className="grid gap-2 w-full"
         style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${v.btnMin}px, 1fr))` }}
       >
-        {visibleItems.map((n) => {
-          const active = selected === n;
-          return (
-            <button
-              key={n}
-              type="button"
-              className={v.btnOuter}
-              onClick={() => {
-                onSelect?.(n);
-                if (collapsible) setOpen(false);
-              }}
-            >
-              <div
-                className={[
-                  v.btnInnerBase,
-                  active
-                    ? "brand-gradient border border-border-brand element-box-shadow"
-                    : v.btnInnerIdle,
-                ].join(" ")}
-              >
-                <span className={[v.text, active ? "text-text-inverted" : "text-text-muted"].join(" ")}>
-                  {n}
-                </span>
-              </div>
-            </button>
-          );
-        })}
+        {visibleItems.map((n) => (
+          <NumberButton
+            key={n}
+            value={n}
+            size={variant === "lg" ? "lg" : "sm"}
+            fluid
+            active={selected === n}
+            onClick={() => {
+              onSelect?.(n);
+              if (collapsible) setOpen(false);
+            }}
+          />
+        ))}
       </div>
     );
   }
@@ -223,7 +201,7 @@ export function CVSelector({
     return (
       <div ref={triggerRef}>
         <ButtonTrigger variant="secondary" open={open} onClick={handleToggle}>
-          {triggerLabel ?? title}
+          {triggerLabel ?? title ?? "Select"}
         </ButtonTrigger>
         {open && createPortal(
           <>
@@ -237,10 +215,12 @@ export function CVSelector({
               }}
             >
               <div className={cardClass}>
-                <div className="flex items-center justify-between w-full">
-                  <span className={v.title}>{title}</span>
-                  {renderNav()}
-                </div>
+                {(title || (paginated && totalPages > 1)) && (
+                  <div className="flex items-center justify-between w-full">
+                    {title ? <span className={v.title}>{title}</span> : <span />}
+                    {renderNav()}
+                  </div>
+                )}
                 {renderContent()}
               </div>
             </div>
@@ -254,10 +234,12 @@ export function CVSelector({
   // ── Standard mode ─────────────────────────────────────────────────────────────
   return (
     <div className={cardClass}>
-      <div className="flex items-center justify-between w-full">
-        <span className={v.title}>{title}</span>
-        {renderNav()}
-      </div>
+      {(title || (paginated && totalPages > 1)) && (
+        <div className="flex items-center justify-between w-full">
+          {title ? <span className={v.title}>{title}</span> : <span />}
+          {renderNav()}
+        </div>
+      )}
       {renderContent()}
     </div>
   );

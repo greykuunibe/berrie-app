@@ -4,3 +4,4 @@ export { GlobalSidePanel } from "./GlobalSidePanel";
 export { AppLayout } from "./AppLayout";
 export { TabBar } from "./TabBar";
 export { TopBar } from "./TopBar";
+export { ProfilePill, ProfileIconButton } from "./ProfilePill";
