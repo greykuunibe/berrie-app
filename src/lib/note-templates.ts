@@ -1,149 +1,109 @@
-import type { NoteBlock, NoteBlockType, NoteCoverPreset, NoteMeta } from "@/types";
-
-export interface NoteTemplate {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-  cover: NoteCoverPreset | null;
-  defaultTitle: string;
-  tags: string[];
-  blocks: Array<{ type: NoteBlockType; content: Record<string, unknown> }>;
-}
-
-export const NOTE_TEMPLATES: NoteTemplate[] = [
-  {
-    id: "blank",
-    name: "Blank Note",
-    description: "Clean Craft page ready for your thoughts",
-    icon: "📄",
-    cover: null,
-    defaultTitle: "Untitled",
-    tags: [],
-    blocks: [{ type: "text", content: { text: "" } }],
-  },
-  {
-    id: "soap-study",
-    name: "Bible Study (SOAP)",
-    description: "Scripture, Observation, Application, and Prayer",
-    icon: "📖",
-    cover: "sky",
-    defaultTitle: "Bible Study Notes",
-    tags: ["study", "soap"],
-    blocks: [
-      { type: "h2", content: { text: "Scripture" } },
-      {
-        type: "bible_verse",
-        content: {
-          bookId: 43,
-          bookName: "John",
-          chapter: 1,
-          verse: 1,
-          reference: "John 1:1",
-          translation: "KJV",
-          text: "In the beginning was the Word, and the Word was with God, and the Word was God.",
-        },
-      },
-      { type: "h2", content: { text: "Observation" } },
-      { type: "bullet", content: { text: "What stands out in this passage?" } },
-      { type: "bullet", content: { text: "What is the historical and literary context?" } },
-      { type: "h2", content: { text: "Application" } },
-      { type: "todo", content: { text: "One concrete step to live out today", checked: false } },
-      { type: "h2", content: { text: "Prayer" } },
-      {
-        type: "callout",
-        content: {
-          text: "Write a short prayer responding to this passage...",
-          tint: "blue",
-          emoji: "🙏",
-        },
-      },
-    ],
-  },
-  {
-    id: "sermon",
-    name: "Sermon Notes",
-    description: "Capture passage, outline points, and takeaways",
-    icon: "🎙️",
-    cover: "sunrise",
-    defaultTitle: "Sunday Sermon Notes",
-    tags: ["sermon"],
-    blocks: [
-      {
-        type: "callout",
-        content: {
-          text: "Speaker:  ·  Series:  ·  Date: ",
-          tint: "neutral",
-          emoji: "✨",
-        },
-      },
-      { type: "h2", content: { text: "Main Passage" } },
-      {
-        type: "bible_verse",
-        content: {
-          bookId: 19,
-          bookName: "Psalms",
-          chapter: 23,
-          verse: 1,
-          reference: "Psalms 23:1",
-          translation: "KJV",
-          text: "The LORD is my shepherd; I shall not want.",
-        },
-      },
-      { type: "h2", content: { text: "Key Points" } },
-      { type: "numbered", content: { text: "" } },
-      { type: "divider", content: {} },
-      { type: "h2", content: { text: "Reflection & Action" } },
-      { type: "todo", content: { text: "Share a takeaway with a friend or group", checked: false } },
-    ],
-  },
-  {
-    id: "devotional",
-    name: "Daily Devotional",
-    description: "Morning reading, gratitude, and intentions",
-    icon: "☀️",
-    cover: "meadow",
-    defaultTitle: "Daily Devotional",
-    tags: ["devotional"],
-    blocks: [
-      { type: "h2", content: { text: "Today's Reading" } },
-      { type: "text", content: { text: "Type /verse to embed today's chapter or key verse." } },
-      { type: "h2", content: { text: "Gratitude" } },
-      { type: "bullet", content: { text: "" } },
-      { type: "h2", content: { text: "Focus & Tasks" } },
-      { type: "todo", content: { text: "Spend 15 minutes in quiet reading", checked: false } },
-      { type: "todo", content: { text: "Pray for family and friends", checked: false } },
-    ],
-  },
-];
-
-export const COVER_PRESETS: Record<NoteCoverPreset, { label: string; gradient: string }> = {
-  sky:      { label: "Sky",      gradient: "linear-gradient(135deg, #dbeafe 0%, #bfdbfe 50%, #e0f2fe 100%)" },
-  sunrise:  { label: "Sunrise",  gradient: "linear-gradient(135deg, #fef3c7 0%, #fde68a 50%, #ffedd5 100%)" },
-  meadow:   { label: "Meadow",   gradient: "linear-gradient(135deg, #dcfce7 0%, #bbf7d0 50%, #ecfdf5 100%)" },
-  lavender: { label: "Lavender", gradient: "linear-gradient(135deg, #ede9fe 0%, #ddd6fe 50%, #f3e8ff 100%)" },
-  sand:     { label: "Sand",     gradient: "linear-gradient(135deg, #f5f5f4 0%, #e7e5e4 50%, #fafaf9 100%)" },
-  slate:    { label: "Slate",    gradient: "linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 50%, #f1f5f9 100%)" },
-};
-
-export const BACKDROP_STYLES: Record<NoteMeta["backdrop"], { label: string; bg: string; swatch: string }> = {
-  white: { label: "Paper",    bg: "#ffffff", swatch: "#ffffff" },
-  cream: { label: "Cream",    bg: "#fcfaf5", swatch: "#f7f1e3" },
-  sky:   { label: "Sky",      bg: "#f7faff", swatch: "#e6f0ff" },
-  sage:  { label: "Sage",     bg: "#f6fbf7", swatch: "#e3f5e8" },
-  rose:  { label: "Blush",    bg: "#fdf8fa", swatch: "#fce8f0" },
-};
+import type { BlockTint, NoteBlock } from "@/types";
 
 export const FOLDER_COLORS = [
   "#1e74dd",
-  "#16a34a",
-  "#d97706",
-  "#dc2626",
+  "#15803d",
+  "#b45309",
+  "#c82333",
   "#7c3aed",
   "#0891b2",
   "#db2777",
   "#52525b",
 ];
+
+/**
+ * Calibrated note highlight color swatches matching the Format tab palette
+ * while maintaining high-contrast dark ink (#1a1a1a) readability on light paper.
+ */
+export const NOTE_COLOR_SWATCHES: Array<{
+  id: Exclude<BlockTint, "none">;
+  label: string;
+  swatchBg: string;
+  swatchBorder: string;
+  blockBg: string;
+  blockBorder: string;
+}> = [
+  {
+    id: "brand",
+    label: "Blue",
+    swatchBg: "var(--color-brand)",
+    swatchBorder: "var(--color-border-brand)",
+    blockBg: "#DBEAFE",
+    blockBorder: "#93C5FD",
+  },
+  {
+    id: "purple",
+    label: "Purple",
+    swatchBg: "#C2C4FF",
+    swatchBorder: "#B6B8FC",
+    blockBg: "#E8E9FF",
+    blockBorder: "#B6B8FC",
+  },
+  {
+    id: "yellow",
+    label: "Yellow",
+    swatchBg: "#FEF999",
+    swatchBorder: "#F4EE93",
+    blockBg: "#FEF9C3",
+    blockBorder: "#E5CF47",
+  },
+  {
+    id: "green",
+    label: "Green",
+    swatchBg: "#DEFFC6",
+    swatchBorder: "#D1F6B5",
+    blockBg: "#E6FBD8",
+    blockBorder: "#B9E89C",
+  },
+  {
+    id: "teal",
+    label: "Teal",
+    swatchBg: "#C2FFFE",
+    swatchBorder: "#B0FEFD",
+    blockBg: "#D8FFFE",
+    blockBorder: "#99F0EE",
+  },
+  {
+    id: "red",
+    label: "Rose",
+    swatchBg: "#FFC2C3",
+    swatchBorder: "#F9B1B2",
+    blockBg: "#FFE1E2",
+    blockBorder: "#F5B3B5",
+  },
+];
+
+export function getBlockTintStyle(tint?: string): { bg: string; border: string } | null {
+  if (!tint || tint === "none") return null;
+  const match = NOTE_COLOR_SWATCHES.find((s) => s.id === tint);
+  if (match) return { bg: match.blockBg, border: match.blockBorder };
+  // Backwards-compatibility mapping for any previously persisted tint keys
+  if (tint === "blue") return { bg: "#DBEAFE", border: "#93C5FD" };
+  if (tint === "amber") return { bg: "#FEF9C3", border: "#E5CF47" };
+  if (tint === "rose") return { bg: "#FFE1E2", border: "#F5B3B5" };
+  if (tint === "neutral") return { bg: "var(--color-surface-0)", border: "var(--color-border-gray-1)" };
+  return null;
+}
+
+export function formatRelativeTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(diffMs / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const days = Math.floor(hr / 24);
+  if (days === 1) return "1 day ago";
+  if (days < 7) return `${days} days ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}kb`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}mb`;
+}
 
 export function formatDailyTitle(dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -183,8 +143,11 @@ export function extractBlockPlainText(block: NoteBlock): string {
   }
   if (block.type === "page") {
     const title = typeof c.title === "string" ? c.title : "";
-    const subtitle = typeof c.subtitle === "string" ? c.subtitle : "";
-    return `${title} ${subtitle}`.trim();
+    return title.trim();
+  }
+  if (block.type === "file") {
+    const name = typeof c.name === "string" ? c.name : "";
+    return name.trim();
   }
   return typeof c.text === "string" ? c.text.replace(/<[^>]+>/g, "") : "";
 }
@@ -203,6 +166,7 @@ export function exportNoteToMarkdown(title: string, blocks: NoteBlock[]): string
       case "h1":
         lines.push(`# ${text}`, "");
         break;
+      case "subtitle":
       case "h2":
         lines.push(`## ${text}`, "");
         break;
@@ -210,6 +174,9 @@ export function exportNoteToMarkdown(title: string, blocks: NoteBlock[]): string
       case "h4":
       case "h5":
         lines.push(`### ${text}`, "");
+        break;
+      case "caption":
+        lines.push(`*${text}*`, "");
         break;
       case "todo":
         lines.push(`- [${c.checked ? "x" : " "}] ${text}`);
@@ -221,10 +188,8 @@ export function exportNoteToMarkdown(title: string, blocks: NoteBlock[]): string
         lines.push(`${numIndex++}. ${text}`);
         break;
       case "quote":
-        lines.push(`> ${text}`, "");
-        break;
       case "callout":
-        lines.push(`> ${typeof c.emoji === "string" ? `${c.emoji} ` : ""}${text}`, "");
+        lines.push(`> ${text}`, "");
         break;
       case "toggle": {
         const body = typeof c.body === "string" ? c.body : "";
@@ -259,8 +224,13 @@ export function exportNoteToMarkdown(title: string, blocks: NoteBlock[]): string
         break;
       }
       case "page": {
-        const pageTitle = typeof c.title === "string" ? c.title : "Sub-page";
-        lines.push(`📄 **${pageTitle}**`, "");
+        const pageTitle = typeof c.title === "string" ? c.title : "Untitled Page";
+        lines.push(`**${pageTitle}**`, "");
+        break;
+      }
+      case "file": {
+        const fileName = typeof c.name === "string" ? c.name : "Attachment";
+        lines.push(`[${fileName}]`, "");
         break;
       }
       default:

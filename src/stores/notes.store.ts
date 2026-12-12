@@ -23,7 +23,6 @@ import {
   reorderBlocks as reorderBlocksService,
 } from "@/lib/notes.service";
 import {
-  NOTE_TEMPLATES,
   formatDailyTitle,
   todayIsoDate,
   FOLDER_COLORS,
@@ -106,7 +105,6 @@ interface NotesStore {
   createNote: (
     title?: string,
     opts?: {
-      templateId?: string;
       folderId?: string | null;
       parentNoteId?: string | null;
       isDailyNote?: boolean;
@@ -257,10 +255,7 @@ export const useNotesStore = create<NotesStore>()(
       },
 
       createNote: async (title, opts) => {
-        const template = opts?.templateId
-          ? NOTE_TEMPLATES.find((t) => t.id === opts.templateId)
-          : undefined;
-        const finalTitle = title ?? template?.defaultTitle ?? "Untitled";
+        const finalTitle = title ?? "Untitled";
         const now = new Date().toISOString();
         const noteId = makeUuid();
         const uid = (await getActiveSessionUserId()) ?? "local";
@@ -274,7 +269,7 @@ export const useNotesStore = create<NotesStore>()(
           updated_at: now,
         };
 
-        const seedBlocksSpec = opts?.initialBlocks ?? template?.blocks ?? [
+        const seedBlocksSpec = opts?.initialBlocks ?? [
           { type: "text" as NoteBlockType, content: { text: "" } },
         ];
 
@@ -290,9 +285,6 @@ export const useNotesStore = create<NotesStore>()(
 
         const meta: NoteMeta = {
           ...DEFAULT_NOTE_META,
-          icon: template?.icon ?? null,
-          cover: template?.cover ?? null,
-          tags: template?.tags ? [...template.tags] : [],
           folderId: opts?.folderId ?? null,
           parentNoteId: opts?.parentNoteId ?? null,
           isDailyNote: opts?.isDailyNote ?? false,
@@ -341,10 +333,9 @@ export const useNotesStore = create<NotesStore>()(
           return existing;
         }
         return createNote(formatDailyTitle(dateStr), {
-          templateId: "devotional",
           isDailyNote: true,
           dailyDate: dateStr,
-          meta: { icon: "📅", cover: "sky", tags: ["daily"] },
+          meta: { tags: ["daily"] },
         });
       },
 

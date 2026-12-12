@@ -1,118 +1,64 @@
 import {
-  Heading1,
-  Heading2,
-  Heading3,
-  Type,
-  CheckSquare,
-  List,
+  Text,
+  H1,
+  H2,
+  H3,
+  Bible,
+  Note,
+  Attachment,
+  Divider,
+  Table,
+  UnorderedList,
   ListOrdered,
-  ChevronRight,
-  Quote,
-  Sparkles,
-  Code2,
-  Minus,
-  Table as TableIcon,
-  BookOpen,
-  FileText,
-} from "lucide-react";
+} from "@Icons";
 import type { NoteBlockType } from "@/types";
 
 export interface BlockOption {
   type: NoteBlockType;
   label: string;
-  description: string;
   keywords: string[];
-  icon: typeof Type;
+  icon: typeof Text;
   defaultContent: () => Record<string, unknown>;
 }
 
+/**
+ * Slash-menu block entries matching the compact Figma Slash Menu spec.
+ * Zero emojis; icons are sourced from the shared `@Icons` registry.
+ */
 export const SLASH_COMMANDS: BlockOption[] = [
   {
     type: "text",
     label: "Text",
-    description: "Plain paragraph block",
-    keywords: ["paragraph", "text", "p"],
-    icon: Type,
+    keywords: ["paragraph", "text", "body", "p"],
+    icon: Text,
     defaultContent: () => ({ text: "" }),
   },
   {
     type: "h1",
     label: "Heading 1",
-    description: "Large section title",
     keywords: ["h1", "heading", "title"],
-    icon: Heading1,
+    icon: H1,
     defaultContent: () => ({ text: "" }),
   },
   {
     type: "h2",
     label: "Heading 2",
-    description: "Medium section heading",
     keywords: ["h2", "heading", "subtitle"],
-    icon: Heading2,
+    icon: H2,
     defaultContent: () => ({ text: "" }),
   },
   {
     type: "h3",
     label: "Heading 3",
-    description: "Compact subheading",
     keywords: ["h3", "heading", "small"],
-    icon: Heading3,
-    defaultContent: () => ({ text: "" }),
-  },
-  {
-    type: "todo",
-    label: "To-Do",
-    description: "Interactive task checkbox",
-    keywords: ["todo", "task", "checkbox", "check"],
-    icon: CheckSquare,
-    defaultContent: () => ({ text: "", checked: false }),
-  },
-  {
-    type: "bullet",
-    label: "Bullet List",
-    description: "Unordered list item",
-    keywords: ["bullet", "list", "ul"],
-    icon: List,
-    defaultContent: () => ({ text: "" }),
-  },
-  {
-    type: "numbered",
-    label: "Numbered List",
-    description: "Auto-numbered list item",
-    keywords: ["numbered", "ordered", "ol", "1"],
-    icon: ListOrdered,
-    defaultContent: () => ({ text: "" }),
-  },
-  {
-    type: "toggle",
-    label: "Toggle",
-    description: "Collapsible section block",
-    keywords: ["toggle", "collapse", "accordion", "details"],
-    icon: ChevronRight,
-    defaultContent: () => ({ text: "", body: "", open: true }),
-  },
-  {
-    type: "callout",
-    label: "Callout Card",
-    description: "Highlighted Craft focus block",
-    keywords: ["callout", "focus", "highlight", "note", "card"],
-    icon: Sparkles,
-    defaultContent: () => ({ text: "", tint: "blue", emoji: "💡" }),
-  },
-  {
-    type: "quote",
-    label: "Quote",
-    description: "Editorial pull quote",
-    keywords: ["quote", "blockquote"],
-    icon: Quote,
+    icon: H3,
     defaultContent: () => ({ text: "" }),
   },
   {
     type: "bible_verse",
     label: "Bible Verse",
-    description: "Embed a live Scripture passage",
-    keywords: ["bible", "verse", "scripture", "passage"],
-    icon: BookOpen,
+    keywords: ["bible", "verse", "scripture", "passage", "reference"],
+    icon: Bible,
     defaultContent: () => ({
       bookId: 43,
       bookName: "John",
@@ -125,43 +71,63 @@ export const SLASH_COMMANDS: BlockOption[] = [
   },
   {
     type: "page",
-    label: "Sub-Page Card",
-    description: "Craft nested page card inside this doc",
-    keywords: ["page", "subpage", "card", "nested"],
-    icon: FileText,
+    label: "Page",
+    keywords: ["page", "subpage", "nested", "note"],
+    icon: Note,
     defaultContent: () => ({
-      title: "Untitled Sub-Page",
-      subtitle: "Click to open nested page",
-      icon: "📑",
+      title: "Untitled Page",
     }),
+  },
+  {
+    type: "file",
+    label: "File Attachment",
+    keywords: ["file", "attachment", "upload", "pdf", "json"],
+    icon: Attachment,
+    defaultContent: () => ({
+      name: "",
+      ext: "",
+      size: 0,
+    }),
+  },
+  {
+    type: "divider",
+    label: "Divider",
+    keywords: ["divider", "hr", "line", "separator"],
+    icon: Divider,
+    defaultContent: () => ({}),
   },
   {
     type: "table",
     label: "Table",
-    description: "Editable rows & columns grid",
-    keywords: ["table", "grid", "columns"],
-    icon: TableIcon,
+    keywords: ["table", "grid", "columns", "rows"],
+    icon: Table,
     defaultContent: () => ({
       rows: [
-        ["Passage", "Observation", "Application"],
+        ["", "", ""],
+        ["", "", ""],
         ["", "", ""],
       ],
     }),
   },
   {
-    type: "code",
-    label: "Code Block",
-    description: "Monospace snippet with copy",
-    keywords: ["code", "snippet", "pre"],
-    icon: Code2,
-    defaultContent: () => ({ text: "", language: "plain" }),
+    type: "bullet",
+    label: "Bullet List",
+    keywords: ["bullet", "list", "ul"],
+    icon: UnorderedList,
+    defaultContent: () => ({ text: "" }),
   },
   {
-    type: "divider",
-    label: "Divider",
-    description: "Clean horizontal separator",
-    keywords: ["divider", "hr", "line", "separator"],
-    icon: Minus,
-    defaultContent: () => ({}),
+    type: "numbered",
+    label: "Numbered List",
+    keywords: ["numbered", "ordered", "ol", "1"],
+    icon: ListOrdered,
+    defaultContent: () => ({ text: "" }),
+  },
+  {
+    type: "caption",
+    label: "Caption",
+    keywords: ["caption", "small", "note", "muted"],
+    icon: Text,
+    defaultContent: () => ({ text: "" }),
   },
 ];

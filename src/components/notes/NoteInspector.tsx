@@ -1,453 +1,696 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Icon, ToggleGroup } from "@components/primitives";
+import { CVSelector } from "@components/bible/CVSelector";
 import {
-  Palette,
-  PlusSquare,
-  Info,
-  Hash,
-  X,
-  Copy,
-  Download,
-  BookOpen,
-} from "lucide-react";
-import { useNotesStore } from "@/stores/notes.store";
-import {
-  BACKDROP_STYLES,
-  COVER_PRESETS,
-  exportNoteToMarkdown,
-  extractBlockPlainText,
-} from "@/lib/note-templates";
-import { toast } from "@/lib/toast";
-import type { Note, NoteBlock, NoteBlockType, NoteCoverPreset, NoteFont, NoteMeta } from "@/types";
-import { SLASH_COMMANDS } from "./block-options";
+  Attachment,
+  Bible,
+  Bold,
+  CenterAlign,
+  Divider,
+  Italic,
+  JustifyText,
+  LeftAlign,
+  ListOrdered,
+  Note as NoteIcon,
+  RightAlign,
+  Strikethrough,
+  Text,
+  Underline,
+  UnorderedList,
+} from "@Icons";
+import { useBibleStore } from "@/stores/bible.store";
+import { useTabsStore } from "@/stores/tabs.store";
+import { fetchChapters, fetchVerses } from "@/lib/bible.service";
+import { NOTE_COLOR_SWATCHES } from "@/lib/note-templates";
+import type {
+  BlockAlign,
+  BlockTint,
+  Chapter,
+  NoteBlock,
+  NoteBlockType,
+  NoteFont,
+  NoteMeta,
+  Verse,
+} from "@/types";
+import type { SelectedBibleVerse } from "./BibleVersePickerModal";
 
-type InspectorTab = "insert" | "style" | "info";
-
-const QUICK_ICONS = ["📄", "📖", "✍️", "🙏", "💡", "☀️", "🌿", "⭐", "🎙️", "📌", "🕊️", "🔥"];
+type RightTab = "insert" | "format" | "references";
 
 interface NoteInspectorProps {
-  note: Note;
   meta: NoteMeta;
   blocks: NoteBlock[];
-  onInsertBlock: (type: NoteBlockType) => void;
+  activeBlock: NoteBlock | null;
+  onUpdateMeta: (updates: Partial<NoteMeta>) => void;
+  onInsertBlock: (type: NoteBlockType, content?: Record<string, unknown>) => void;
+  onInsertTable: (rows: number, cols: number) => void;
+  onOpenVersePicker: () => void;
+  onOpenFilePicker: () => void;
+  onCreateSubPage: () => void;
+  onInsertVerseDirect: (verse: SelectedBibleVerse) => void;
+  onFormatBlockType: (type: NoteBlockType) => void;
+  onToggleInlineFormat: (flag: "bold" | "underline" | "italic" | "strikethrough") => void;
+  onSetBlockAlign: (align: BlockAlign) => void;
+  onSetBlockTint: (tint: BlockTint) => void;
   onJumpToBlock: (blockId: string) => void;
 }
 
+const TAB_OPTIONS = [
+  { label: "Insert", value: "insert" },
+  { label: "Format", value: "format" },
+  { label: "References", value: "references" },
+];
+
+const TEXT_STYLE_ROWS: Array<
+  Array<{ label: string; type: NoteBlockType; weightClass: string }>
+> = [
+  [
+    { label: "Title", type: "title", weightClass: "font-black" },
+    { label: "Subtitle", type: "subtitle", weightClass: "font-extrabold" },
+  ],
+  [
+    { label: "Heading 1", type: "h1", weightClass: "font-bold" },
+    { label: "Heading 2", type: "h2", weightClass: "font-semibold" },
+    { label: "Heading 3", type: "h3", weightClass: "font-medium" },
+  ],
+  [
+    { label: "Body", type: "text", weightClass: "font-normal" },
+    { label: "Caption", type: "caption", weightClass: "font-light" },
+  ],
+];
+
+const FONT_OPTIONS: Array<{
+  id: NoteFont;
+  prefix: string;
+  label: string;
+  fontFamily: string;
+}> = [
+  { id: "sans", prefix: "Da", label: "Default", fontFamily: "var(--font-dm-sans)" },
+  { id: "serif", prefix: "Se", label: "Serif", fontFamily: "Georgia, 'Times New Roman', serif" },
+  {
+    id: "mono",
+    prefix: "Mo",
+    label: "Mono",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+  },
+];
+
 export function NoteInspector({
-  note,
   meta,
   blocks,
+  activeBlock,
+  onUpdateMeta,
   onInsertBlock,
+  onInsertTable,
+  onOpenVersePicker,
+  onOpenFilePicker,
+  onCreateSubPage,
+  onInsertVerseDirect,
+  onFormatBlockType,
+  onToggleInlineFormat,
+  onSetBlockAlign,
+  onSetBlockTint,
   onJumpToBlock,
 }: NoteInspectorProps) {
-  const updateNoteMeta = useNotesStore((s) => s.updateNoteMeta);
-  const [tab, setTab] = useState<InspectorTab>("style");
-  const [newTag, setNewTag] = useState("");
+  const [tab, setTab] = useState<RightTab>("insert");
+  const [hoverTable, setHoverTable] = useState<{ r: number; c: number } | null>(null);
 
-  const stats = useMemo(() => {
-    const allText = [note.title, ...blocks.map(extractBlockPlainText)].join(" ").trim();
-    const words = allText ? allText.split(/\s+/).filter(Boolean).length : 0;
-    const chars = allText.length;
-    const readMins = Math.max(1, Math.ceil(words / 200));
-    return { words, chars, readMins, blockCount: blocks.length };
-  }, [note.title, blocks]);
+  const activeContent = activeBlock?.content ?? {};
+  const activeType = activeBlock?.type ?? "text";
+  const activeAlign = (activeContent.align as BlockAlign | undefined) ?? "left";
+  const activeTint = (activeContent.tint as BlockTint | undefined) ?? "none";
 
-  const headings = useMemo(
-    () =>
-      blocks.filter(
-        (b) =>
-          (b.type === "h1" || b.type === "h2" || b.type === "h3") &&
-          typeof b.content.text === "string" &&
-          b.content.text.trim().length > 0,
-      ),
-    [blocks],
-  );
-
-  const embeddedVerses = useMemo(
+  const citedVerses = useMemo(
     () => blocks.filter((b) => b.type === "bible_verse"),
     [blocks],
   );
 
-  function handleAddTag(e: React.FormEvent) {
-    e.preventDefault();
-    const clean = newTag.trim().replace(/^#/, "").toLowerCase();
-    if (!clean) return;
-    if (!meta.tags.includes(clean)) {
-      updateNoteMeta(note.id, { tags: [...meta.tags, clean] });
-    }
-    setNewTag("");
-  }
-
-  function handleCopyMarkdown() {
-    const md = exportNoteToMarkdown(note.title, blocks);
-    navigator.clipboard
-      .writeText(md)
-      .then(() => toast.success("Copied Markdown to clipboard"))
-      .catch(() => toast.error("Failed to copy"));
-  }
-
-  function handleDownloadMarkdown() {
-    const md = exportNoteToMarkdown(note.title, blocks);
-    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(note.title || "untitled").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Downloaded .md file");
-  }
-
   return (
-    <aside className="flex flex-col w-64 shrink-0 h-full bg-surface-1 border-l border-border-gray-1 overflow-hidden select-none">
-      {/* Craft-style 3-tab segmented control */}
-      <div className="p-2.5 border-b border-border-gray-1">
-        <div className="grid grid-cols-3 p-0.5 rounded-xl bg-surface-2 gap-0.5">
-          {(
-            [
-              { id: "insert", label: "Insert", icon: PlusSquare },
-              { id: "style", label: "Style", icon: Palette },
-              { id: "info", label: "Info", icon: Info },
-            ] as const
-          ).map(({ id, label, icon: TabIcon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={[
-                "flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
-                tab === id
-                  ? "bg-surface-1 text-text-primary element-box-shadow"
-                  : "text-text-muted hover:text-text-primary",
-              ].join(" ")}
-            >
-              <TabIcon size={13} />
-              {label}
-            </button>
-          ))}
-        </div>
+    <aside
+      aria-label="Note inspector"
+      className="w-[308px] max-w-[320px] shrink-0 h-full bg-surface-0 px-2 py-4 flex flex-col items-start gap-8 overflow-y-auto"
+    >
+      {/* Top tab toggle (reuses shared ToggleGroup) */}
+      <div className="w-full">
+        <ToggleGroup
+          variant="toggle"
+          stretch
+          value={tab}
+          onChange={(v) => setTab(v as RightTab)}
+          options={TAB_OPTIONS}
+        />
       </div>
 
-      {/* Tab content */}
-      <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-5">
-        {tab === "insert" && (
-          <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              Add Block
+      {/* ── INSERT TAB ── */}
+      {tab === "insert" && (
+        <>
+          <div className="w-full flex flex-col gap-2">
+            <Button
+              variant="primary"
+              size="md"
+              isFullWidth
+              icon={Text}
+              iconSize={16}
+              iconColor="muted"
+              className="justify-start font-normal"
+              onClick={() => onInsertBlock("text")}
+            >
+              Text
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              isFullWidth
+              icon={Bible}
+              iconSize={16}
+              iconColor="muted"
+              className="justify-start font-normal"
+              onClick={onOpenVersePicker}
+            >
+              Bible Verse
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              isFullWidth
+              icon={NoteIcon}
+              iconSize={16}
+              iconColor="muted"
+              className="justify-start font-normal"
+              onClick={onCreateSubPage}
+            >
+              Page
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              isFullWidth
+              icon={Attachment}
+              iconSize={16}
+              iconColor="muted"
+              className="justify-start font-normal"
+              onClick={onOpenFilePicker}
+            >
+              File Attachment
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              isFullWidth
+              icon={Divider}
+              iconSize={16}
+              iconColor="muted"
+              className="justify-start font-normal"
+              onClick={() => onInsertBlock("divider")}
+            >
+              Divider
+            </Button>
+          </div>
+
+          {/* Interactive 6x4 Table Dimension Picker (matches Figma Note - Open.png) */}
+          <div className="w-full flex flex-col items-start gap-2">
+            <span className="text-sm font-normal leading-[18px] text-text-primary px-0.5">
+              {hoverTable
+                ? `Insert ${hoverTable.r} × ${hoverTable.c} table`
+                : "Insert a table with highlighted rows and cols"}
             </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {SLASH_COMMANDS.map((cmd) => {
-                const CmdIcon = cmd.icon;
+            <div
+              className="w-full p-1 flex flex-col gap-2"
+              onMouseLeave={() => setHoverTable(null)}
+            >
+              {[1, 2, 3, 4].map((row) => (
+                <div key={row} className="flex items-center gap-2 w-full">
+                  {[1, 2, 3, 4, 5, 6].map((col) => {
+                    const highlighted =
+                      hoverTable !== null &&
+                      row <= hoverTable.r &&
+                      col <= hoverTable.c;
+                    return (
+                      <button
+                        key={`${row}-${col}`}
+                        type="button"
+                        aria-label={`Insert ${row} by ${col} table`}
+                        onMouseEnter={() => setHoverTable({ r: row, c: col })}
+                        onClick={() => {
+                          onInsertTable(row, col);
+                          setHoverTable(null);
+                        }}
+                        className={`w-10 h-10 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                          highlighted
+                            ? "brand-gradient border-border-brand"
+                            : "bg-surface-2 border-border-gray-1 hover:bg-surface-3"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── FORMAT TAB ── */}
+      {tab === "format" && (
+        <>
+          {/* TEXT style pills */}
+          <div className="w-full flex flex-col items-start gap-2">
+            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
+              TEXT
+            </span>
+            {TEXT_STYLE_ROWS.map((row, rowIdx) => (
+              <div key={rowIdx} className="flex items-center gap-2 flex-wrap">
+                {row.map((item) => {
+                  const isCurrent = activeType === item.type;
+                  return (
+                    <Button
+                      key={item.type}
+                      variant={isCurrent ? "secondary" : "primary"}
+                      size="md"
+                      className={`min-w-[92px] ${item.weightClass} ${
+                        isCurrent ? "border-border-brand" : ""
+                      }`}
+                      onClick={() => onFormatBlockType(item.type)}
+                    >
+                      {item.label}
+                    </Button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          {/* Inline formatting & list/alignment pill toolbars */}
+          <div className="w-full flex flex-col gap-2">
+            {/* Bar 1: Bold, Underline, Italic, Strikethrough */}
+            <div className="w-full h-10 p-0.5 gap-0.5 flex items-center bg-surface-1 border border-border-gray-1 element-box-shadow rounded-full">
+              {(
+                [
+                  { flag: "bold", icon: Bold, label: "Bold" },
+                  { flag: "underline", icon: Underline, label: "Underline" },
+                  { flag: "italic", icon: Italic, label: "Italic" },
+                  { flag: "strikethrough", icon: Strikethrough, label: "Strikethrough" },
+                ] as const
+              ).map(({ flag, icon, label }) => {
+                const active = Boolean(activeContent[flag]);
                 return (
                   <button
-                    key={cmd.type}
+                    key={flag}
                     type="button"
-                    onClick={() => onInsertBlock(cmd.type)}
-                    className="flex flex-col items-start gap-1.5 p-2.5 rounded-xl bg-surface-0 hover:bg-surface-2 border border-border-gray-1 text-left transition-colors cursor-pointer"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={active}
+                    onClick={() => onToggleInlineFormat(flag)}
+                    className={`flex-1 h-full rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      active ? "bg-surface-2" : "hover:bg-surface-2/70"
+                    }`}
                   >
-                    <CmdIcon size={15} className="text-text-brand" />
-                    <span className="text-xs font-medium text-text-primary leading-tight">
-                      {cmd.label}
-                    </span>
+                    <Icon
+                      icon={icon}
+                      size={16}
+                      color={active ? "primary" : "muted"}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bar 2: UnorderedList, OrderedList, Left, Center, Right, Justify */}
+            <div className="w-full h-10 p-0.5 gap-0.5 flex items-center bg-surface-1 border border-border-gray-1 element-box-shadow rounded-full">
+              <button
+                type="button"
+                title="Bullet list"
+                aria-label="Bullet list"
+                aria-pressed={activeType === "bullet"}
+                onClick={() =>
+                  onFormatBlockType(activeType === "bullet" ? "text" : "bullet")
+                }
+                className={`flex-1 h-full rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  activeType === "bullet" ? "bg-surface-2" : "hover:bg-surface-2/70"
+                }`}
+              >
+                <Icon
+                  icon={UnorderedList}
+                  size={16}
+                  color={activeType === "bullet" ? "primary" : "muted"}
+                />
+              </button>
+              <button
+                type="button"
+                title="Numbered list"
+                aria-label="Numbered list"
+                aria-pressed={activeType === "numbered"}
+                onClick={() =>
+                  onFormatBlockType(activeType === "numbered" ? "text" : "numbered")
+                }
+                className={`flex-1 h-full rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  activeType === "numbered" ? "bg-surface-2" : "hover:bg-surface-2/70"
+                }`}
+              >
+                <Icon
+                  icon={ListOrdered}
+                  size={16}
+                  color={activeType === "numbered" ? "primary" : "muted"}
+                />
+              </button>
+              {(
+                [
+                  { align: "left", icon: LeftAlign, label: "Align left" },
+                  { align: "center", icon: CenterAlign, label: "Align center" },
+                  { align: "right", icon: RightAlign, label: "Align right" },
+                  { align: "justify", icon: JustifyText, label: "Justify" },
+                ] as const
+              ).map(({ align, icon, label }) => {
+                const active = activeAlign === align;
+                return (
+                  <button
+                    key={align}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={active}
+                    onClick={() => onSetBlockAlign(align)}
+                    className={`flex-1 h-full rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      active ? "bg-surface-2" : "hover:bg-surface-2/70"
+                    }`}
+                  >
+                    <Icon
+                      icon={icon}
+                      size={16}
+                      color={active ? "primary" : "muted"}
+                    />
                   </button>
                 );
               })}
             </div>
           </div>
-        )}
 
-        {tab === "style" && (
-          <>
-            {/* Font family */}
-            <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Typography
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: "sans", label: "Sans", sample: "Ag", family: "var(--font-dm-sans)" },
-                    { id: "serif", label: "Serif", sample: "Ag", family: "Georgia, serif" },
-                    { id: "mono", label: "Mono", sample: "Ag", family: "ui-monospace, monospace" },
-                  ] as Array<{ id: NoteFont; label: string; sample: string; family: string }>
-                ).map((f) => (
+          {/* COLOR swatches (6 circular 40x40 buttons matching Figma) */}
+          <div className="w-full flex flex-col items-start gap-2">
+            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
+              COLOR
+            </span>
+            <div className="flex items-center gap-2">
+              {NOTE_COLOR_SWATCHES.map((swatch) => {
+                const isSelected = activeTint === swatch.id;
+                return (
                   <button
+                    key={swatch.id}
+                    type="button"
+                    title={isSelected ? `Clear ${swatch.label}` : swatch.label}
+                    aria-label={swatch.label}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      onSetBlockTint(isSelected ? "none" : swatch.id)
+                    }
+                    className="w-10 h-10 rounded-full shrink-0 transition-transform hover:scale-105 cursor-pointer"
+                    style={{
+                      backgroundColor: swatch.swatchBg,
+                      border: `1.2px solid ${swatch.swatchBorder}`,
+                      outline: isSelected
+                        ? "2px solid var(--color-border-brand)"
+                        : undefined,
+                      outlineOffset: isSelected ? 2 : undefined,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* FONT selector pills (Default, Serif, Mono) */}
+          <div className="w-full flex flex-col items-start gap-2">
+            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
+              FONT
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {FONT_OPTIONS.map((f) => {
+                const active = meta.font === f.id;
+                return (
+                  <Button
                     key={f.id}
-                    type="button"
-                    onClick={() => updateNoteMeta(note.id, { font: f.id })}
-                    className={[
-                      "flex flex-col items-center gap-0.5 py-2 rounded-xl border transition-colors cursor-pointer",
-                      meta.font === f.id
-                        ? "bg-surface-0 border-border-brand text-text-brand"
-                        : "bg-surface-1 border-border-gray-1 text-text-primary hover:bg-surface-0",
-                    ].join(" ")}
+                    variant={active ? "brand" : "secondary"}
+                    size="md"
+                    onClick={() => onUpdateMeta({ font: f.id })}
+                    className="font-normal"
                   >
-                    <span className="text-base font-semibold" style={{ fontFamily: f.family }}>
-                      {f.sample}
+                    <span
+                      className={active ? "opacity-85" : "text-text-muted"}
+                      style={{ fontFamily: f.fontFamily }}
+                    >
+                      {f.prefix}
                     </span>
-                    <span className="text-[11px]">{f.label}</span>
-                  </button>
-                ))}
-              </div>
+                    <span style={{ fontFamily: f.fontFamily }}>{f.label}</span>
+                  </Button>
+                );
+              })}
             </div>
+          </div>
+        </>
+      )}
 
-            {/* Paper Backdrop */}
-            <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Document Backdrop
-              </span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {(Object.keys(BACKDROP_STYLES) as Array<NoteMeta["backdrop"]>).map((bKey) => (
+      {/* ── REFERENCES TAB ── */}
+      {tab === "references" && (
+        <ReferencesTabContent
+          citedVerses={citedVerses}
+          onJumpToBlock={onJumpToBlock}
+          onInsertVerseDirect={onInsertVerseDirect}
+        />
+      )}
+    </aside>
+  );
+}
+
+// ── References Tab (Cited passages + inline CVSelector Bible picker) ──────────
+
+function ReferencesTabContent({
+  citedVerses,
+  onJumpToBlock,
+  onInsertVerseDirect,
+}: {
+  citedVerses: NoteBlock[];
+  onJumpToBlock: (blockId: string) => void;
+  onInsertVerseDirect: (verse: SelectedBibleVerse) => void;
+}) {
+  const books = useBibleStore((s) => s.books);
+  const activeTranslation = useBibleStore((s) => s.activeTranslation);
+  const selectBook = useBibleStore((s) => s.selectBook);
+  const loadChapters = useBibleStore((s) => s.loadChapters);
+  const openTab = useTabsStore((s) => s.openTab);
+
+  const [selectedBookId, setSelectedBookId] = useState<number>(books[0]?.id ?? 1);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [chapterNum, setChapterNum] = useState<number>(1);
+  const [versesState, setVersesState] = useState<{ key: string | null; list: Verse[] }>({
+    key: null,
+    list: [],
+  });
+  const [verseNum, setVerseNum] = useState<number>(1);
+
+  const bookId =
+    books.length > 0 && !books.some((b) => b.id === selectedBookId)
+      ? books[0].id
+      : selectedBookId;
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    fetchChapters(bookId, controller.signal)
+      .then((chs) => {
+        if (!active) return;
+        setChapters(chs);
+        if (chs.length > 0 && !chs.some((c) => c.number === chapterNum)) {
+          setChapterNum(chs[0].number);
+        }
+      })
+      .catch(() => {
+        if (active) setChapters([]);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [bookId, chapterNum]);
+
+  const currentChapterObj = chapters.find((c) => c.number === chapterNum) ?? chapters[0];
+  const expectedKey =
+    currentChapterObj && activeTranslation
+      ? `${currentChapterObj.id}:${activeTranslation.id}`
+      : null;
+
+  useEffect(() => {
+    if (!currentChapterObj || !activeTranslation || !expectedKey) return;
+    let active = true;
+    const controller = new AbortController();
+    fetchVerses(currentChapterObj.id, activeTranslation.id, controller.signal)
+      .then((vs) => {
+        if (!active) return;
+        setVersesState({ key: expectedKey, list: vs });
+        if (vs.length > 0 && !vs.some((v) => v.number === verseNum)) {
+          setVerseNum(vs[0].number);
+        }
+      })
+      .catch(() => {
+        if (active) setVersesState({ key: expectedKey, list: [] });
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [currentChapterObj, activeTranslation, expectedKey, verseNum]);
+
+  const verses = useMemo(
+    () => (versesState.key === expectedKey ? versesState.list : []),
+    [versesState.key, versesState.list, expectedKey],
+  );
+  const bookObj = books.find((b) => b.id === bookId);
+  const selectedVerseObj = verses.find((v) => v.number === verseNum) ?? verses[0];
+  const verseNumbers = useMemo(() => verses.map((v) => v.number), [verses]);
+
+  function handleOpenInReader(bId: number, bName: string, ch: number) {
+    const match = books.find((b) => b.id === bId);
+    if (match) {
+      selectBook(match);
+      void loadChapters(match.id);
+    }
+    localStorage.setItem(`berrie-pos-${bId}`, String(ch));
+    openTab({
+      type: "reader",
+      label: bName,
+      params: { bookId: String(bId) },
+    });
+  }
+
+  return (
+    <div className="w-full flex flex-col gap-6">
+      {/* Cited passages in this note */}
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
+          In this note ({citedVerses.length})
+        </span>
+        {citedVerses.length === 0 ? (
+          <p className="text-xs text-text-muted px-0.5">
+            No Bible verses referenced yet. Pick a verse below to insert one.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {citedVerses.map((vb) => {
+              const c = vb.content ?? {};
+              const refText =
+                typeof c.reference === "string" ? c.reference : "Scripture";
+              const bId = typeof c.bookId === "number" ? c.bookId : 43;
+              const bName = typeof c.bookName === "string" ? c.bookName : "John";
+              const ch = typeof c.chapter === "number" ? c.chapter : 1;
+              return (
+                <div
+                  key={vb.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-1 border border-border-gray-1 element-box-shadow"
+                >
                   <button
-                    key={bKey}
                     type="button"
-                    title={BACKDROP_STYLES[bKey].label}
-                    onClick={() => updateNoteMeta(note.id, { backdrop: bKey })}
-                    className="h-8 rounded-xl border border-border-gray-2 cursor-pointer transition-transform hover:scale-105"
-                    style={{
-                      backgroundColor: BACKDROP_STYLES[bKey].swatch,
-                      outline:
-                        meta.backdrop === bKey ? "2px solid var(--color-border-brand)" : undefined,
-                      outlineOffset: 1,
-                    }}
+                    onClick={() => onJumpToBlock(vb.id)}
+                    className="text-sm font-medium text-text-primary hover:text-text-brand truncate text-left cursor-pointer"
+                  >
+                    {refText}
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={Bible}
+                    iconButton
+                    iconSize={15}
+                    iconColor="muted"
+                    title="Open in Reader"
+                    onClick={() => handleOpenInReader(bId, bName, ch)}
                   />
-                ))}
-              </div>
-            </div>
-
-            {/* Cover Banner */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Cover Banner
-                </span>
-                {meta.cover && (
-                  <button
-                    type="button"
-                    onClick={() => updateNoteMeta(note.id, { cover: null })}
-                    className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(Object.keys(COVER_PRESETS) as NoteCoverPreset[]).map((cKey) => (
-                  <button
-                    key={cKey}
-                    type="button"
-                    title={COVER_PRESETS[cKey].label}
-                    onClick={() => updateNoteMeta(note.id, { cover: cKey })}
-                    className="h-9 rounded-xl border border-border-gray-1 cursor-pointer transition-transform hover:scale-[1.03]"
-                    style={{
-                      background: COVER_PRESETS[cKey].gradient,
-                      outline:
-                        meta.cover === cKey ? "2px solid var(--color-border-brand)" : undefined,
-                      outlineOffset: 1,
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Page Width */}
-            <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Page Width
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(["standard", "wide"] as const).map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => updateNoteMeta(note.id, { width: w })}
-                    className={[
-                      "py-1.5 rounded-xl border text-xs font-medium capitalize transition-colors cursor-pointer",
-                      meta.width === w
-                        ? "bg-surface-0 border-border-brand text-text-brand"
-                        : "bg-surface-1 border-border-gray-1 text-text-muted hover:text-text-primary",
-                    ].join(" ")}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Page Icon */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Page Icon
-                </span>
-                {meta.icon && (
-                  <button
-                    type="button"
-                    onClick={() => updateNoteMeta(note.id, { icon: null })}
-                    className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-6 gap-1">
-                {QUICK_ICONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => updateNoteMeta(note.id, { icon: emoji })}
-                    className={[
-                      "h-8 rounded-lg flex items-center justify-center text-base hover:bg-surface-2 transition-colors cursor-pointer",
-                      meta.icon === emoji ? "bg-surface-2 ring-1 ring-border-brand" : "",
-                    ].join(" ")}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {tab === "info" && (
-          <>
-            {/* Outline / TOC */}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Table of Contents
-              </span>
-              {headings.length === 0 ? (
-                <p className="text-xs text-text-muted">
-                  Add H1–H3 headings to build a live outline.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-0.5">
-                  {headings.map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => onJumpToBlock(h.id)}
-                      className={[
-                        "text-left text-xs text-text-primary hover:text-text-brand hover:bg-surface-0 px-2 py-1 rounded-lg truncate transition-colors cursor-pointer",
-                        h.type === "h2" ? "pl-4" : h.type === "h3" ? "pl-6 text-text-muted" : "font-medium",
-                      ].join(" ")}
-                    >
-                      {String(h.content.text)}
-                    </button>
-                  ))}
                 </div>
-              )}
-            </div>
-
-            {/* Embedded Scripture */}
-            {embeddedVerses.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Scripture Cited
-                </span>
-                <div className="flex flex-col gap-1">
-                  {embeddedVerses.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => onJumpToBlock(v.id)}
-                      className="flex items-center gap-1.5 text-left px-2 py-1 rounded-lg bg-surface-0 hover:bg-surface-2 text-xs text-text-brand font-medium cursor-pointer"
-                    >
-                      <BookOpen size={12} />
-                      <span className="truncate">
-                        {typeof v.content.reference === "string" ? v.content.reference : "Verse"}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Tags */}
-            <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Tags
-              </span>
-              <div className="flex flex-wrap gap-1">
-                {meta.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-0 border border-border-gray-1 text-xs text-text-primary"
-                  >
-                    <Hash size={10} className="text-text-muted" />
-                    {tag}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateNoteMeta(note.id, { tags: meta.tags.filter((t) => t !== tag) })
-                      }
-                      className="text-text-muted hover:text-danger cursor-pointer"
-                    >
-                      <X size={10} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <form onSubmit={handleAddTag}>
-                <input
-                  type="text"
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  placeholder="Add tag + Enter…"
-                  className="w-full h-8 px-2.5 rounded-lg bg-surface-0 border border-border-gray-1 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-border-brand"
-                />
-              </form>
-            </div>
-
-            {/* Stats */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-border-gray-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Statistics
-              </span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2 rounded-xl bg-surface-0">
-                  <p className="text-text-muted text-[11px]">Words</p>
-                  <p className="font-semibold text-text-primary">{stats.words}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-surface-0">
-                  <p className="text-text-muted text-[11px]">Read Time</p>
-                  <p className="font-semibold text-text-primary">{stats.readMins} min</p>
-                </div>
-                <div className="p-2 rounded-xl bg-surface-0">
-                  <p className="text-text-muted text-[11px]">Blocks</p>
-                  <p className="font-semibold text-text-primary">{stats.blockCount}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-surface-0">
-                  <p className="text-text-muted text-[11px]">Characters</p>
-                  <p className="font-semibold text-text-primary">{stats.chars}</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Export */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-border-gray-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Export
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyMarkdown}
-                className="flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-surface-0 hover:bg-surface-2 text-xs font-medium text-text-primary transition-colors cursor-pointer"
-              >
-                <Copy size={13} />
-                Copy as Markdown
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadMarkdown}
-                className="flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-surface-0 hover:bg-surface-2 text-xs font-medium text-text-primary transition-colors cursor-pointer"
-              >
-                <Download size={13} />
-                Download .md
-              </button>
-            </div>
-          </>
+              );
+            })}
+          </div>
         )}
       </div>
-    </aside>
+
+      {/* Inline Scripture Picker reusing CVSelector */}
+      <div className="flex flex-col gap-2.5">
+        <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
+          Quick Insert Verse
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            aria-label="Bible book"
+            value={bookId}
+            onChange={(e) => {
+              setSelectedBookId(Number(e.target.value));
+              setChapterNum(1);
+              setVerseNum(1);
+            }}
+            className="h-9 px-2.5 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow text-sm text-text-primary outline-none focus:border-border-brand"
+          >
+            {books.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Bible chapter"
+            value={chapterNum}
+            onChange={(e) => {
+              setChapterNum(Number(e.target.value));
+              setVerseNum(1);
+            }}
+            className="h-9 px-2.5 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow text-sm text-text-primary outline-none focus:border-border-brand"
+          >
+            {chapters.map((c) => (
+              <option key={c.id} value={c.number}>
+                Chapter {c.number}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {verseNumbers.length > 0 && (
+          <CVSelector
+            title="Verses"
+            variant="md"
+            plain
+            className="!bg-transparent !p-0"
+            items={verseNumbers}
+            selected={verseNum}
+            pageSize={24}
+            onSelect={(n) => setVerseNum(n)}
+          />
+        )}
+
+        {selectedVerseObj && bookObj && (
+          <div className="rounded-xl bg-surface-1 border border-border-gray-1 p-3 flex flex-col gap-2">
+            <p
+              className="text-xs leading-relaxed text-text-primary italic line-clamp-3"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              &ldquo;{selectedVerseObj.text}&rdquo;
+            </p>
+            <Button
+              variant="brand"
+              size="sm"
+              isFullWidth
+              onClick={() =>
+                onInsertVerseDirect({
+                  bookId: bookObj.id,
+                  bookName: bookObj.name,
+                  chapter: chapterNum,
+                  verse: selectedVerseObj.number,
+                  reference: `${bookObj.name} ${chapterNum}:${selectedVerseObj.number}`,
+                  translation: activeTranslation?.abbreviation ?? "KJV",
+                  text: selectedVerseObj.text,
+                })
+              }
+            >
+              Insert {bookObj.name} {chapterNum}:{selectedVerseObj.number}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
