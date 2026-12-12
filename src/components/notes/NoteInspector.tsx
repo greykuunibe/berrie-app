@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Icon, ToggleGroup } from "@components/primitives";
+import { Button, Icon, NumberButton, ToggleGroup } from "@components/primitives";
 import { CVSelector } from "@components/bible/CVSelector";
 import {
   Attachment,
@@ -32,7 +32,7 @@ import type {
   NoteMeta,
   Verse,
 } from "@/types";
-import type { SelectedBibleVerse } from "./BibleVersePickerModal";
+import type { SelectedBibleVerse } from "@/lib/verse-reference";
 
 type RightTab = "insert" | "format" | "references";
 
@@ -225,20 +225,17 @@ export function NoteInspector({
                       row <= hoverTable.r &&
                       col <= hoverTable.c;
                     return (
-                      <button
+                      <NumberButton
                         key={`${row}-${col}`}
-                        type="button"
+                        empty
+                        active={highlighted}
                         aria-label={`Insert ${row} by ${col} table`}
                         onMouseEnter={() => setHoverTable({ r: row, c: col })}
                         onClick={() => {
                           onInsertTable(row, col);
                           setHoverTable(null);
                         }}
-                        className={`w-10 h-10 rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                          highlighted
-                            ? "brand-gradient border-border-brand"
-                            : "bg-surface-2 border-border-gray-1 hover:bg-surface-3"
-                        }`}
+                        className="shrink-0"
                       />
                     );
                   })}

@@ -20,6 +20,8 @@ export interface ResolvedVersePayload {
   translation: string;
 }
 
+export type SelectedBibleVerse = ResolvedVersePayload;
+
 const BOOK_ALIASES: Record<string, string> = {
   gen: "genesis",
   ge: "genesis",

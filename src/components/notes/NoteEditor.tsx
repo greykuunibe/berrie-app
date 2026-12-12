@@ -5,7 +5,7 @@ import { DEFAULT_NOTE_META, type BlockAlign, type BlockTint, type Note, type Not
 import { NoteOutlinePane } from "./NoteOutlinePane";
 import { NoteBlockEditor, type NoteBlockEditorHandle } from "./NoteBlockEditor";
 import { NoteInspector } from "./NoteInspector";
-import type { SelectedBibleVerse } from "./BibleVersePickerModal";
+import type { SelectedBibleVerse } from "@/lib/verse-reference";
 
 interface NoteEditorProps {
   note: Note;

@@ -6,6 +6,8 @@ export interface MenuItemProps {
   icon?: IconComponent;
   label: string;
   onClick?: () => void;
+  onMouseEnter?: () => void;
+  onMouseDown?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   rightIcon?: IconComponent;
   selected?: boolean;
   danger?: boolean;

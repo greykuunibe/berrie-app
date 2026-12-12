@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ButtonTrigger, ResourceCard } from "@components/primitives";
+import { ButtonTrigger } from "@components/primitives";
 import { MenuItem } from "@components/primitives/MenuItem";
+import { BibleVersionMenu } from "@components/resources";
 import { useBibleStore } from "@/stores/bible.store";
 import { useResourcesStore } from "@/stores/resources.store";
 
@@ -29,6 +30,16 @@ export function TranslationMenu() {
   const visible = sorted.slice(0, MENU_MAX);
   const hidden = sorted.slice(MENU_MAX);
 
+  function toVersionItem(t: typeof translations[number]) {
+    return {
+      id: t.id,
+      abbr: t.abbreviation,
+      title: t.title,
+      subtitle: t.license ?? undefined,
+      isLocal: localTranslationIds.includes(t.id),
+    };
+  }
+
   function handleToggle() {
     if (!open && anchorRef.current) {
       const r = anchorRef.current.getBoundingClientRect();
@@ -47,8 +58,9 @@ export function TranslationMenu() {
     setMoreOpen((v) => !v);
   }
 
-  function select(t: typeof translations[number]) {
-    setActiveTranslation(t);
+  function selectById(id: string | number) {
+    const t = translations.find((item) => item.id === Number(id));
+    if (t) setActiveTranslation(t);
     setOpen(false);
     setMoreOpen(false);
   }
@@ -69,42 +81,32 @@ export function TranslationMenu() {
           <div className="fixed inset-0 z-998" onClick={closeAll} />
           <div
             ref={panelRef}
-            className="fixed z-999 flex flex-col p-1 gap-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl w-85"
+            className="fixed z-999"
             style={{ top: pos.top, left: pos.left }}
           >
-            {visible.map((t) => (
-              <ResourceCard
-                key={t.id}
-                abbr={t.abbreviation}
-                title={t.title}
-                subtitle={t.license ?? undefined}
-                isSelected={activeTranslation?.id === t.id}
-                isLocal={localTranslationIds.includes(t.id)}
-                onSelect={() => select(t)}
-                onDownload={() => downloadTranslation(t.id)}
-                onRemove={() => removeTranslation(t.id)}
-              />
-            ))}
-            {hidden.length > 0 && <MenuItem label="More..." onClick={handleMore} />}
+            <BibleVersionMenu
+              versions={visible.map(toVersionItem)}
+              selectedId={activeTranslation?.id ?? null}
+              onSelect={selectById}
+              onDownload={(id) => downloadTranslation(Number(id))}
+              onRemove={(id) => removeTranslation(Number(id))}
+              footer={hidden.length > 0 ? <MenuItem label="More..." onClick={handleMore} /> : undefined}
+              className="w-85 p-1"
+            />
           </div>
           {moreOpen && (
             <div
-              className="fixed z-999 flex flex-col p-1 gap-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl w-85"
+              className="fixed z-999"
               style={{ top: morePos.top, left: morePos.left }}
             >
-              {hidden.map((t) => (
-                <ResourceCard
-                  key={t.id}
-                  abbr={t.abbreviation}
-                  title={t.title}
-                  subtitle={t.license ?? undefined}
-                  isSelected={activeTranslation?.id === t.id}
-                  isLocal={localTranslationIds.includes(t.id)}
-                  onSelect={() => select(t)}
-                  onDownload={() => downloadTranslation(t.id)}
-                  onRemove={() => removeTranslation(t.id)}
-                />
-              ))}
+              <BibleVersionMenu
+                versions={hidden.map(toVersionItem)}
+                selectedId={activeTranslation?.id ?? null}
+                onSelect={selectById}
+                onDownload={(id) => downloadTranslation(Number(id))}
+                onRemove={(id) => removeTranslation(Number(id))}
+                className="w-85 p-1"
+              />
             </div>
           )}
         </>,
