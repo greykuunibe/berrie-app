@@ -14,6 +14,8 @@ export type SearchModalCategory = "bible" | "notes" | "resources";
 export interface SearchModalActionItem {
   id: string;
   label: string;
+  /** Optional extra searchable text (e.g., note body content) used when filtering by query */
+  searchText?: string;
   icon?: IconComponent;
   category?: SearchModalCategory;
   onClick?: () => void;
@@ -22,6 +24,7 @@ export interface SearchModalActionItem {
 export interface SearchModalProps {
   query?: string;
   placeholder?: string;
+  autoFocus?: boolean;
   activeCategory?: SearchModalCategory;
   actions?: SearchModalActionItem[];
   onQueryChange?: (query: string) => void;
@@ -47,6 +50,7 @@ const DEFAULT_ACTIONS: SearchModalActionItem[] = [
 export function SearchModal({
   query: controlledQuery,
   placeholder = "Search Bible, notes, or resources...",
+  autoFocus = false,
   activeCategory: controlledCategory,
   actions = DEFAULT_ACTIONS,
   onQueryChange,
@@ -75,7 +79,10 @@ export function SearchModal({
   const filteredActions = useMemo(() => {
     const q = query.trim().toLowerCase();
     return actions.filter((item) => {
-      if (q) return item.label.toLowerCase().includes(q);
+      if (q) {
+        const haystack = `${item.label} ${item.searchText ?? ""}`.toLowerCase();
+        return haystack.includes(q);
+      }
       return !item.category || item.category === category;
     });
   }, [actions, query, category]);
@@ -95,6 +102,7 @@ export function SearchModal({
         <Icon icon={Search} size={16} color="muted" />
         <input
           type="text"
+          autoFocus={autoFocus}
           value={query}
           onChange={(e) => handleQuery(e.target.value)}
           placeholder={placeholder}

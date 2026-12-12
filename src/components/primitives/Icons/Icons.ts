@@ -55,6 +55,9 @@ export {
   Minus as Divider,
   Table,
   Map,
+  GripVertical as DragHandle,
+  Undo2 as Undo,
+  Redo2 as Redo,
 } from "lucide-react";
 
 // ─────────────────────────────────────────────

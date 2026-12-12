@@ -83,6 +83,92 @@ function scheduleCloudNoteTitle(id: string, title: string) {
   pendingNoteTitleTimers.set(id, timer);
 }
 
+interface NoteHistorySnapshot {
+  title: string;
+  blocks: NoteBlock[];
+}
+
+interface NoteHistoryStack {
+  past: NoteHistorySnapshot[];
+  future: NoteHistorySnapshot[];
+}
+
+const MAX_HISTORY_PER_NOTE = 100;
+const TEXT_COALESCE_WINDOW_MS = 600;
+const lastCoalesceByNote = new Map<string, { key: string; at: number }>();
+
+function cloneBlocks(blocks: NoteBlock[]): NoteBlock[] {
+  return blocks.map((b) => ({
+    ...b,
+    content: JSON.parse(JSON.stringify(b.content ?? {})) as Record<string, unknown>,
+  }));
+}
+
+function isTextOnlyContentChange(
+  prevContent: Record<string, unknown> | undefined,
+  nextContent: Record<string, unknown> | undefined,
+): boolean {
+  if (!nextContent) return false;
+  const prev = prevContent ?? {};
+  const keys = new Set([...Object.keys(prev), ...Object.keys(nextContent)]);
+  let textChanged = false;
+  for (const k of keys) {
+    if (k === "text") {
+      if (prev.text !== nextContent.text) textChanged = true;
+    } else if (JSON.stringify(prev[k]) !== JSON.stringify(nextContent[k])) {
+      return false;
+    }
+  }
+  return textChanged;
+}
+
+function buildNextHistory(
+  historyByNote: Record<string, NoteHistoryStack>,
+  noteId: string,
+  title: string,
+  blocks: NoteBlock[],
+  coalesceKey?: string,
+): Record<string, NoteHistoryStack> {
+  const existing = historyByNote[noteId] ?? { past: [], future: [] };
+  const now = Date.now();
+  const last = lastCoalesceByNote.get(noteId);
+
+  if (
+    coalesceKey &&
+    last &&
+    last.key === coalesceKey &&
+    now - last.at < TEXT_COALESCE_WINDOW_MS &&
+    existing.past.length > 0
+  ) {
+    lastCoalesceByNote.set(noteId, { key: coalesceKey, at: now });
+    if (existing.future.length === 0) return historyByNote;
+    return {
+      ...historyByNote,
+      [noteId]: { past: existing.past, future: [] },
+    };
+  }
+
+  if (coalesceKey) {
+    lastCoalesceByNote.set(noteId, { key: coalesceKey, at: now });
+  } else {
+    lastCoalesceByNote.delete(noteId);
+  }
+
+  const snapshot: NoteHistorySnapshot = {
+    title,
+    blocks: cloneBlocks(blocks),
+  };
+  const nextPast =
+    existing.past.length >= MAX_HISTORY_PER_NOTE
+      ? [...existing.past.slice(existing.past.length - MAX_HISTORY_PER_NOTE + 1), snapshot]
+      : [...existing.past, snapshot];
+
+  return {
+    ...historyByNote,
+    [noteId]: { past: nextPast, future: [] },
+  };
+}
+
 interface NotesStore {
   // State
   notes: Note[];
@@ -90,6 +176,7 @@ interface NotesStore {
   blocks: NoteBlock[];
   blocksByNote: Record<string, NoteBlock[]>;
   metaByNote: Record<string, NoteMeta>;
+  historyByNote: Record<string, NoteHistoryStack>;
   folders: NoteFolder[];
   isLoadingNotes: boolean;
   isLoadingBlocks: boolean;
@@ -98,6 +185,12 @@ interface NotesStore {
   // Derived helpers
   getMeta: (noteId: string) => NoteMeta;
   getNoteBlocks: (noteId: string) => NoteBlock[];
+  canUndo: (noteId: string) => boolean;
+  canRedo: (noteId: string) => boolean;
+
+  // History actions
+  undo: (noteId: string) => Promise<void>;
+  redo: (noteId: string) => Promise<void>;
 
   // Actions
   loadNotes: () => Promise<void>;
@@ -164,6 +257,7 @@ export const useNotesStore = create<NotesStore>()(
       blocks: [],
       blocksByNote: {},
       metaByNote: {},
+      historyByNote: {},
       folders: [
         { id: "folder-sermons", name: "Sermon Notes", color: "#1e74dd", created_at: new Date().toISOString() },
         { id: "folder-studies", name: "Bible Studies", color: "#16a34a", created_at: new Date().toISOString() },
@@ -179,15 +273,184 @@ export const useNotesStore = create<NotesStore>()(
 
       getNoteBlocks: (noteId: string) => get().blocksByNote[noteId] ?? [],
 
+      canUndo: (noteId: string) => (get().historyByNote[noteId]?.past.length ?? 0) > 0,
+
+      canRedo: (noteId: string) => (get().historyByNote[noteId]?.future.length ?? 0) > 0,
+
+      undo: async (noteId: string) => {
+        const state = get();
+        const stack = state.historyByNote[noteId];
+        if (!stack || stack.past.length === 0) return;
+
+        lastCoalesceByNote.delete(noteId);
+        const target = stack.past[stack.past.length - 1];
+        const nextPast = stack.past.slice(0, -1);
+
+        const currentTitle =
+          state.notes.find((n) => n.id === noteId)?.title ??
+          state.currentNote?.title ??
+          "";
+        const currentBlocks = state.blocksByNote[noteId] ?? [];
+        const currentSnapshot: NoteHistorySnapshot = {
+          title: currentTitle,
+          blocks: cloneBlocks(currentBlocks),
+        };
+
+        const restoredBlocks = cloneBlocks(target.blocks);
+        const now = new Date().toISOString();
+
+        set((s) => ({
+          notes: s.notes.map((n) =>
+            n.id === noteId ? { ...n, title: target.title, updated_at: now } : n,
+          ),
+          currentNote:
+            s.currentNote?.id === noteId
+              ? { ...s.currentNote, title: target.title, updated_at: now }
+              : s.currentNote,
+          blocksByNote: { ...s.blocksByNote, [noteId]: restoredBlocks },
+          blocks: s.currentNote?.id === noteId ? restoredBlocks : s.blocks,
+          historyByNote: {
+            ...s.historyByNote,
+            [noteId]: {
+              past: nextPast,
+              future: [...stack.future, currentSnapshot],
+            },
+          },
+        }));
+
+        // Background cloud reconciliation if signed in
+        const uid = await getActiveSessionUserId();
+        if (!uid) return;
+        void (async () => {
+          try {
+            if (target.title !== currentTitle) {
+              await updateNoteService(noteId, { title: target.title });
+            }
+            const curById = new Map(currentBlocks.map((b) => [b.id, b]));
+            const nextById = new Map(restoredBlocks.map((b) => [b.id, b]));
+            for (const b of currentBlocks) {
+              if (!nextById.has(b.id)) await deleteBlockService(b.id);
+            }
+            for (const b of restoredBlocks) {
+              const prev = curById.get(b.id);
+              if (!prev) {
+                await createBlockService({
+                  id: b.id,
+                  note_id: b.note_id,
+                  type: b.type,
+                  content: b.content,
+                  position: b.position,
+                });
+              } else if (
+                prev.type !== b.type ||
+                prev.position !== b.position ||
+                JSON.stringify(prev.content) !== JSON.stringify(b.content)
+              ) {
+                await updateBlockService(b.id, {
+                  type: b.type,
+                  content: b.content,
+                  position: b.position,
+                });
+              }
+            }
+          } catch {
+            // Non-fatal: local workspace remains authoritative
+          }
+        })();
+      },
+
+      redo: async (noteId: string) => {
+        const state = get();
+        const stack = state.historyByNote[noteId];
+        if (!stack || stack.future.length === 0) return;
+
+        lastCoalesceByNote.delete(noteId);
+        const target = stack.future[stack.future.length - 1];
+        const nextFuture = stack.future.slice(0, -1);
+
+        const currentTitle =
+          state.notes.find((n) => n.id === noteId)?.title ??
+          state.currentNote?.title ??
+          "";
+        const currentBlocks = state.blocksByNote[noteId] ?? [];
+        const currentSnapshot: NoteHistorySnapshot = {
+          title: currentTitle,
+          blocks: cloneBlocks(currentBlocks),
+        };
+
+        const restoredBlocks = cloneBlocks(target.blocks);
+        const now = new Date().toISOString();
+
+        set((s) => ({
+          notes: s.notes.map((n) =>
+            n.id === noteId ? { ...n, title: target.title, updated_at: now } : n,
+          ),
+          currentNote:
+            s.currentNote?.id === noteId
+              ? { ...s.currentNote, title: target.title, updated_at: now }
+              : s.currentNote,
+          blocksByNote: { ...s.blocksByNote, [noteId]: restoredBlocks },
+          blocks: s.currentNote?.id === noteId ? restoredBlocks : s.blocks,
+          historyByNote: {
+            ...s.historyByNote,
+            [noteId]: {
+              past: [...stack.past, currentSnapshot],
+              future: nextFuture,
+            },
+          },
+        }));
+
+        const uid = await getActiveSessionUserId();
+        if (!uid) return;
+        void (async () => {
+          try {
+            if (target.title !== currentTitle) {
+              await updateNoteService(noteId, { title: target.title });
+            }
+            const curById = new Map(currentBlocks.map((b) => [b.id, b]));
+            const nextById = new Map(restoredBlocks.map((b) => [b.id, b]));
+            for (const b of currentBlocks) {
+              if (!nextById.has(b.id)) await deleteBlockService(b.id);
+            }
+            for (const b of restoredBlocks) {
+              const prev = curById.get(b.id);
+              if (!prev) {
+                await createBlockService({
+                  id: b.id,
+                  note_id: b.note_id,
+                  type: b.type,
+                  content: b.content,
+                  position: b.position,
+                });
+              } else if (
+                prev.type !== b.type ||
+                prev.position !== b.position ||
+                JSON.stringify(prev.content) !== JSON.stringify(b.content)
+              ) {
+                await updateBlockService(b.id, {
+                  type: b.type,
+                  content: b.content,
+                  position: b.position,
+                });
+              }
+            }
+          } catch {
+            // Non-fatal
+          }
+        })();
+      },
+
       reset: () => {
         blocksReqSeq++;
         pendingBlockSyncTimers.forEach((t) => clearTimeout(t));
         pendingBlockSyncTimers.clear();
         pendingNoteTitleTimers.forEach((t) => clearTimeout(t));
         pendingNoteTitleTimers.clear();
+        lastCoalesceByNote.clear();
         set({
           currentNote: null,
           blocks: [],
+          historyByNote: {},
           isLoadingNotes: false,
           isLoadingBlocks: false,
           error: null,
@@ -363,15 +626,29 @@ export const useNotesStore = create<NotesStore>()(
 
       updateNote: async (id, updates) => {
         const now = new Date().toISOString();
-        set((state) => ({
-          notes: state.notes.map((n) =>
-            n.id === id ? { ...n, ...updates, updated_at: now } : n,
-          ),
-          currentNote:
-            state.currentNote?.id === id
-              ? { ...state.currentNote, ...updates, updated_at: now }
-              : state.currentNote,
-        }));
+        set((state) => {
+          const prevNote = state.notes.find((n) => n.id === id);
+          const nextHistory =
+            prevNote && updates.title !== undefined && updates.title !== prevNote.title
+              ? buildNextHistory(
+                  state.historyByNote,
+                  id,
+                  prevNote.title,
+                  state.blocksByNote[id] ?? [],
+                  "title",
+                )
+              : state.historyByNote;
+          return {
+            notes: state.notes.map((n) =>
+              n.id === id ? { ...n, ...updates, updated_at: now } : n,
+            ),
+            currentNote:
+              state.currentNote?.id === id
+                ? { ...state.currentNote, ...updates, updated_at: now }
+                : state.currentNote,
+            historyByNote: nextHistory,
+          };
+        });
         if (updates.title !== undefined) {
           scheduleCloudNoteTitle(id, updates.title);
         }
@@ -513,12 +790,19 @@ export const useNotesStore = create<NotesStore>()(
 
         set((state) => {
           const existing = state.blocksByNote[block.note_id] ?? [];
+          const noteTitle = state.notes.find((n) => n.id === block.note_id)?.title ?? "";
           const nextList = [...existing, newBlock].sort((a, b) => a.position - b.position);
           return {
             blocksByNote: { ...state.blocksByNote, [block.note_id]: nextList },
             blocks: state.currentNote?.id === block.note_id ? nextList : state.blocks,
             notes: state.notes.map((n) =>
               n.id === block.note_id ? { ...n, updated_at: now } : n,
+            ),
+            historyByNote: buildNextHistory(
+              state.historyByNote,
+              block.note_id,
+              noteTitle,
+              existing,
             ),
           };
         });
@@ -564,11 +848,20 @@ export const useNotesStore = create<NotesStore>()(
           ...currentList.slice(insertIndex),
         ].map((b, i) => ({ ...b, position: i }));
 
-        set((state) => ({
-          blocksByNote: { ...state.blocksByNote, [noteId]: nextList },
-          blocks: state.currentNote?.id === noteId ? nextList : state.blocks,
-          notes: state.notes.map((n) => (n.id === noteId ? { ...n, updated_at: now } : n)),
-        }));
+        set((state) => {
+          const noteTitle = state.notes.find((n) => n.id === noteId)?.title ?? "";
+          return {
+            blocksByNote: { ...state.blocksByNote, [noteId]: nextList },
+            blocks: state.currentNote?.id === noteId ? nextList : state.blocks,
+            notes: state.notes.map((n) => (n.id === noteId ? { ...n, updated_at: now } : n)),
+            historyByNote: buildNextHistory(
+              state.historyByNote,
+              noteId,
+              noteTitle,
+              currentList,
+            ),
+          };
+        });
 
         const uid = await getActiveSessionUserId();
         if (uid) {
@@ -601,11 +894,24 @@ export const useNotesStore = create<NotesStore>()(
 
         set((state) => {
           const nextBlocksByNote = { ...state.blocksByNote };
+          let nextHistory = state.historyByNote;
           for (const [noteId, list] of Object.entries(nextBlocksByNote)) {
             const idx = list.findIndex((b) => b.id === id);
             if (idx >= 0) {
               targetNoteId = noteId;
               const prev = list[idx];
+              const noteTitle = state.notes.find((n) => n.id === noteId)?.title ?? "";
+              const textOnly =
+                updates.type === undefined &&
+                updates.position === undefined &&
+                isTextOnlyContentChange(prev.content, updates.content);
+              nextHistory = buildNextHistory(
+                state.historyByNote,
+                noteId,
+                noteTitle,
+                list,
+                textOnly ? `block-text:${id}` : undefined,
+              );
               mergedBlock = {
                 ...prev,
                 ...updates,
@@ -630,6 +936,7 @@ export const useNotesStore = create<NotesStore>()(
                   n.id === targetNoteId ? { ...n, updated_at: now } : n,
                 )
               : state.notes,
+            historyByNote: nextHistory,
           };
         });
 
@@ -648,9 +955,17 @@ export const useNotesStore = create<NotesStore>()(
         set((state) => {
           const nextBlocksByNote = { ...state.blocksByNote };
           let targetNoteId: string | null = null;
+          let nextHistory = state.historyByNote;
           for (const [noteId, list] of Object.entries(nextBlocksByNote)) {
             if (list.some((b) => b.id === id)) {
               targetNoteId = noteId;
+              const noteTitle = state.notes.find((n) => n.id === noteId)?.title ?? "";
+              nextHistory = buildNextHistory(
+                state.historyByNote,
+                noteId,
+                noteTitle,
+                list,
+              );
               nextBlocksByNote[noteId] = list
                 .filter((b) => b.id !== id)
                 .map((b, i) => ({ ...b, position: i }));
@@ -668,6 +983,7 @@ export const useNotesStore = create<NotesStore>()(
                   n.id === targetNoteId ? { ...n, updated_at: now } : n,
                 )
               : state.notes,
+            historyByNote: nextHistory,
           };
         });
 
@@ -691,11 +1007,20 @@ export const useNotesStore = create<NotesStore>()(
           })
           .sort((a, b) => a.position - b.position);
 
-        set((state) => ({
-          blocks: ordered,
-          blocksByNote: { ...state.blocksByNote, [noteId]: ordered },
-          error: null,
-        }));
+        set((state) => {
+          const noteTitle = state.notes.find((n) => n.id === noteId)?.title ?? "";
+          return {
+            blocks: ordered,
+            blocksByNote: { ...state.blocksByNote, [noteId]: ordered },
+            historyByNote: buildNextHistory(
+              state.historyByNote,
+              noteId,
+              noteTitle,
+              previous,
+            ),
+            error: null,
+          };
+        });
 
         const uid = await getActiveSessionUserId();
         if (uid) {
@@ -716,13 +1041,23 @@ export const useNotesStore = create<NotesStore>()(
         ) {
           return;
         }
+        const previous = cloneBlocks(list);
         const [moved] = list.splice(fromIndex, 1);
         list.splice(toIndex, 0, moved);
         const normalized = list.map((b, idx) => ({ ...b, position: idx }));
-        set((state) => ({
-          blocksByNote: { ...state.blocksByNote, [noteId]: normalized },
-          blocks: state.currentNote?.id === noteId ? normalized : state.blocks,
-        }));
+        set((state) => {
+          const noteTitle = state.notes.find((n) => n.id === noteId)?.title ?? "";
+          return {
+            blocksByNote: { ...state.blocksByNote, [noteId]: normalized },
+            blocks: state.currentNote?.id === noteId ? normalized : state.blocks,
+            historyByNote: buildNextHistory(
+              state.historyByNote,
+              noteId,
+              noteTitle,
+              previous,
+            ),
+          };
+        });
         const uid = await getActiveSessionUserId();
         if (uid) {
           void reorderBlocksService(

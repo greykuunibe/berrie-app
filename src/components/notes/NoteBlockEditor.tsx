@@ -16,7 +16,6 @@ import {
   MenuItem,
 } from "@components/primitives";
 import {
-  AddCircle,
   Attachment,
   Bible,
   Bold,
@@ -25,6 +24,7 @@ import {
   Copy,
   Delete,
   Download,
+  DragHandle,
   Italic,
   More,
   Share,
@@ -195,11 +195,86 @@ export const NoteBlockEditor = forwardRef<
   const [expandedVerseIds, setExpandedVerseIds] = useState<Set<string>>(() => new Set());
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
+  const [dragState, setDragState] = useState<{
+    blockId: string;
+    fromIndex: number;
+    dropIndex: number;
+  } | null>(null);
 
   const sortedBlocks = useMemo(
     () => [...blocks].sort((a, b) => a.position - b.position),
     [blocks],
   );
+
+  // Pointer-based drag-and-drop for block reordering (works reliably in browsers & Tauri webviews)
+  const dragStateRef = useRef(dragState);
+  useEffect(() => {
+    dragStateRef.current = dragState;
+  }, [dragState]);
+
+  const isDragging = dragState !== null;
+  useEffect(() => {
+    if (!isDragging) return;
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "grabbing";
+    document.body.style.userSelect = "none";
+
+    function computeDropIndex(clientY: number): number {
+      let target = sortedBlocks.length;
+      for (let i = 0; i < sortedBlocks.length; i++) {
+        const el = blockElRefs.current.get(sortedBlocks[i].id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) {
+          target = i;
+          break;
+        }
+      }
+      return target;
+    }
+
+    function handlePointerMove(e: PointerEvent) {
+      const nextDrop = computeDropIndex(e.clientY);
+      setDragState((prev) =>
+        prev && prev.dropIndex !== nextDrop
+          ? { ...prev, dropIndex: nextDrop }
+          : prev,
+      );
+    }
+
+    function handlePointerUp() {
+      const current = dragStateRef.current;
+      setDragState(null);
+      if (!current) return;
+      const rawTarget = current.dropIndex;
+      const finalIndex =
+        rawTarget > current.fromIndex ? rawTarget - 1 : rawTarget;
+      const clamped = Math.max(0, Math.min(sortedBlocks.length - 1, finalIndex));
+      if (clamped !== current.fromIndex) {
+        void moveBlock(noteId, current.fromIndex, clamped);
+      }
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setDragState(null);
+      }
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isDragging, moveBlock, noteId, sortedBlocks]);
 
   // Numbered-list indices computed via memo so render stays pure
   const numberedIndices = useMemo(() => {
@@ -433,30 +508,6 @@ export const NoteBlockEditor = forwardRef<
       triggerFilePicker,
       updateBlock,
     ],
-  );
-
-  const handleOpenSlashFromGutter = useCallback(
-    async (afterBlockId: string) => {
-      const created = await insertBlockAfter(noteId, afterBlockId, "text", { text: "/" });
-      if (!created) return;
-      onActiveBlockChange(created.id);
-      requestAnimationFrame(() => {
-        const el = inputRefs.current.get(created.id);
-        if (el) {
-          el.focus();
-          el.setSelectionRange(1, 1);
-          const rect = el.getBoundingClientRect();
-          setSlashMenu({
-            blockId: created.id,
-            query: "",
-            top: Math.min(rect.bottom + 6, window.innerHeight - 310),
-            left: Math.min(rect.left, window.innerWidth - 220),
-            selectedIndex: 0,
-          });
-        }
-      });
-    },
-    [insertBlockAfter, noteId, onActiveBlockChange],
   );
 
   const handleTextChange = useCallback(
@@ -769,6 +820,12 @@ export const NoteBlockEditor = forwardRef<
         );
         const inlineClasses = getInlineFormatClasses(c);
         const isMenuOpen = blockMenuId === block.id;
+        const isDraggedBlock = dragState?.blockId === block.id;
+        const showDropBefore =
+          dragState !== null &&
+          dragState.dropIndex === idx &&
+          dragState.fromIndex !== idx &&
+          dragState.fromIndex !== idx - 1;
 
         return (
           <div
@@ -779,7 +836,9 @@ export const NoteBlockEditor = forwardRef<
               else blockElRefs.current.delete(block.id);
             }}
             onClick={() => onActiveBlockChange(block.id)}
-            className="group/block relative flex items-start rounded-lg transition-colors"
+            className={`group/block relative flex items-start rounded-lg transition-all ${
+              isDraggedBlock ? "opacity-40 bg-surface-0" : ""
+            }`}
             style={
               tintStyle
                 ? {
@@ -791,45 +850,67 @@ export const NoteBlockEditor = forwardRef<
                 : undefined
             }
           >
-            {/* Left hover gutter: subtle "+" insert button matching Figma Note - Open.png */}
+            {/* Drop target indicator line above block */}
+            {showDropBefore && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1 left-0 right-0 h-0.5 rounded-full bg-brand z-20"
+              />
+            )}
+
+            {/* Left hover gutter: drag handle button for block reordering */}
             <div
               className={`absolute -left-7 top-1.5 flex items-center transition-opacity ${
-                isActive || isMenuOpen
+                isActive || isMenuOpen || isDraggedBlock
                   ? "opacity-100"
                   : "opacity-0 group-hover/block:opacity-100"
               }`}
             >
               <button
                 type="button"
-                title="Insert block below"
-                onClick={(e) => {
+                title="Drag to reorder block"
+                aria-label="Drag to reorder block"
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
                   e.stopPropagation();
-                  void handleOpenSlashFromGutter(block.id);
+                  setBlockMenuId(null);
+                  setSlashMenu(null);
+                  onActiveBlockChange(block.id);
+                  setDragState({
+                    blockId: block.id,
+                    fromIndex: idx,
+                    dropIndex: idx,
+                  });
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded-full text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors cursor-pointer"
+                className="w-6 h-6 flex items-center justify-center rounded-md text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors cursor-grab active:cursor-grabbing touch-none select-none"
               >
-                <Icon icon={AddCircle} size={15} color="muted" />
+                <Icon icon={DragHandle} size={14} color="muted" />
               </button>
             </div>
 
-            {/* Right hover gutter: compact More action menu */}
+            {/* Right hover gutter: primary-variant horizontal More action menu */}
             <div
               data-block-menu=""
-              className={`absolute -right-8 top-1 flex items-center transition-opacity ${
+              className={`absolute -right-9 top-1 flex items-center transition-opacity ${
                 isMenuOpen
                   ? "opacity-100"
                   : "opacity-0 group-hover/block:opacity-100"
               }`}
               onClick={(e) => e.stopPropagation()}
             >
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                icon={More}
+                iconButton
+                iconSize={14}
+                iconColor="muted"
                 title="Block actions"
+                aria-label="Block actions"
                 onClick={() => setBlockMenuId(isMenuOpen ? null : block.id)}
-                className="w-6 h-6 flex items-center justify-center rounded-full text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors cursor-pointer"
-              >
-                <Icon icon={More} size={14} color="muted" />
-              </button>
+                className="w-7! h-7!"
+              />
 
               {isMenuOpen && (
                 <div className="absolute right-0 top-[calc(100%+4px)] z-50">
@@ -865,6 +946,7 @@ export const NoteBlockEditor = forwardRef<
                     <MenuItem
                       icon={Delete}
                       label="Delete"
+                      danger
                       onClick={() => {
                         if (sortedBlocks.length <= 1) {
                           void updateBlock(block.id, {
@@ -1033,6 +1115,16 @@ export const NoteBlockEditor = forwardRef<
           </div>
         );
       })}
+
+      {/* Drop target indicator line below last block */}
+      {dragState !== null &&
+        dragState.dropIndex === sortedBlocks.length &&
+        dragState.fromIndex !== sortedBlocks.length - 1 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none h-0.5 w-full rounded-full bg-brand my-1"
+          />
+        )}
 
       {/* Clicking empty space below the last block focuses or creates a text block */}
       <div
