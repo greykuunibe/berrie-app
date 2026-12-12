@@ -113,45 +113,50 @@ export function TextSelectionToolbar({
         </div>
 
         {/* ── Note input ── */}
-        <div className="relative px-2 pb-1.5">
-          <textarea
-            ref={textareaRef}
-            value={noteText}
-            rows={1}
-            placeholder="Add a note…"
-            className="block w-full rounded-xl bg-surface-1 border border-border-gray-1 px-3 py-1.5 pr-8 text-sm text-text-primary outline-none transition-[border-color] focus:border-border-brand resize-none overflow-hidden leading-5"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              textareaRef.current?.focus();
-            }}
-            onChange={(e) => {
-              setNoteText(e.target.value);
-              e.target.style.height = "auto";
-              e.target.style.height = `${e.target.scrollHeight}px`;
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+        <div className="px-2 pb-2">
+          <div className="flex items-end gap-1 w-full rounded-xl bg-surface-1 border border-border-gray-1 pl-3 pr-1 py-1 transition-[border-color] focus-within:border-border-brand">
+            <textarea
+              ref={textareaRef}
+              value={noteText}
+              rows={1}
+              placeholder="Add a note…"
+              className="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-text-primary placeholder:text-text-muted outline-none resize-none overflow-hidden leading-5"
+              onMouseDown={(e) => {
                 e.preventDefault();
-                if (noteText.trim()) {
-                  onSaveNote(noteText.trim());
-                  setNoteText("");
-                  e.currentTarget.style.height = "auto";
+                textareaRef.current?.focus();
+              }}
+              onChange={(e) => {
+                setNoteText(e.target.value);
+                e.target.style.height = "auto";
+                e.target.style.height = `${e.target.scrollHeight}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  if (noteText.trim()) {
+                    onSaveNote(noteText.trim());
+                    setNoteText("");
+                    e.currentTarget.style.height = "auto";
+                  }
                 }
-              }
-              if (e.key === "Escape") onClose();
-            }}
-          />
-          <div className="absolute inset-y-0 right-2 flex items-center">
+                if (e.key === "Escape") onClose();
+              }}
+            />
             <Button
               variant="ghost"
-              size="md"
+              size="sm"
               icon={Upload}
               iconButton
+              iconSize={18}
               iconColor={noteText.trim() ? "brand" : "muted"}
+              className="w-8! h-8! shrink-0"
               onClick={() => {
                 if (noteText.trim()) {
                   onSaveNote(noteText.trim());
                   setNoteText("");
+                  if (textareaRef.current) {
+                    textareaRef.current.style.height = "auto";
+                  }
                 }
               }}
             />

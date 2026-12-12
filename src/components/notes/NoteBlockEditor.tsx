@@ -451,6 +451,24 @@ export const NoteBlockEditor = forwardRef<
     [activeBlockId, insertBlockAfter, noteId, onActiveBlockChange, sortedBlocks, updateBlock],
   );
 
+  const isEmptyTextBlock = useCallback(
+    (block: NoteBlock | undefined | null): boolean => {
+      if (!block || block.type !== "text") return false;
+      const text =
+        typeof block.content?.text === "string" ? block.content.text.trim() : "";
+      return text.length === 0;
+    },
+    [],
+  );
+
+  const getActiveBlock = useCallback((): NoteBlock | undefined => {
+    if (activeBlockId) {
+      const found = sortedBlocks.find((b) => b.id === activeBlockId);
+      if (found) return found;
+    }
+    return sortedBlocks[sortedBlocks.length - 1];
+  }, [activeBlockId, sortedBlocks]);
+
   const handleInsertTable = useCallback(
     async (rows: number, cols: number) => {
       const safeRows = Math.max(1, Math.min(8, rows));
@@ -458,11 +476,24 @@ export const NoteBlockEditor = forwardRef<
       const grid = Array.from({ length: safeRows }, () =>
         Array.from({ length: safeCols }, () => ""),
       );
-      const afterId = activeBlockId ?? sortedBlocks[sortedBlocks.length - 1]?.id ?? null;
+      const target = getActiveBlock();
+      if (target && isEmptyTextBlock(target)) {
+        await updateBlock(target.id, { type: "table", content: { rows: grid } });
+        onActiveBlockChange(target.id);
+        return;
+      }
+      const afterId = target?.id ?? null;
       const created = await insertBlockAfter(noteId, afterId, "table", { rows: grid });
       if (created) onActiveBlockChange(created.id);
     },
-    [activeBlockId, insertBlockAfter, noteId, onActiveBlockChange, sortedBlocks],
+    [
+      getActiveBlock,
+      insertBlockAfter,
+      isEmptyTextBlock,
+      noteId,
+      onActiveBlockChange,
+      updateBlock,
+    ],
   );
 
   useImperativeHandle(
@@ -480,21 +511,46 @@ export const NoteBlockEditor = forwardRef<
         focusBlockInput(blockId, true);
       },
       async insertBlockAtActive(type: NoteBlockType, content?: Record<string, unknown>) {
-        const afterId = activeBlockId ?? sortedBlocks[sortedBlocks.length - 1]?.id ?? null;
+        const target = getActiveBlock();
+        const afterId = target?.id ?? null;
+        const replaceInPlace = Boolean(target && isEmptyTextBlock(target));
+
         if (type === "bible_verse" && !content) {
-          setVersePickerTarget({ mode: "insert", blockId: afterId });
+          setVersePickerTarget(
+            replaceInPlace && target
+              ? { mode: "edit", blockId: target.id }
+              : { mode: "insert", blockId: afterId },
+          );
           return;
         }
         if (type === "file" && !content) {
-          triggerFilePicker("insert", afterId);
+          triggerFilePicker(
+            replaceInPlace && target ? "replace" : "insert",
+            replaceInPlace && target ? target.id : afterId,
+          );
           return;
         }
         if (type === "page" && !content) {
           await onCreateSubPage(afterId);
           return;
         }
+
         const opt = SLASH_COMMANDS.find((c) => c.type === type);
         const payload = content ?? opt?.defaultContent() ?? { text: "" };
+
+        if (replaceInPlace && target) {
+          // If already on an empty text line and clicking Text, keep focus on that same line
+          if (type === "text" && !content) {
+            onActiveBlockChange(target.id);
+            focusBlockInput(target.id, false);
+            return;
+          }
+          await updateBlock(target.id, { type, content: payload });
+          onActiveBlockChange(target.id);
+          focusBlockInput(target.id, false);
+          return;
+        }
+
         const created = await insertBlockAfter(noteId, afterId, type, payload);
         if (created) {
           onActiveBlockChange(created.id);
@@ -505,12 +561,20 @@ export const NoteBlockEditor = forwardRef<
         await handleInsertTable(rows, cols);
       },
       openVersePicker() {
-        const afterId = activeBlockId ?? sortedBlocks[sortedBlocks.length - 1]?.id ?? null;
-        setVersePickerTarget({ mode: "insert", blockId: afterId });
+        const target = getActiveBlock();
+        if (target && isEmptyTextBlock(target)) {
+          setVersePickerTarget({ mode: "edit", blockId: target.id });
+        } else {
+          setVersePickerTarget({ mode: "insert", blockId: target?.id ?? null });
+        }
       },
       openFilePicker() {
-        const afterId = activeBlockId ?? sortedBlocks[sortedBlocks.length - 1]?.id ?? null;
-        triggerFilePicker("insert", afterId);
+        const target = getActiveBlock();
+        if (target && isEmptyTextBlock(target)) {
+          triggerFilePicker("replace", target.id);
+        } else {
+          triggerFilePicker("insert", target?.id ?? null);
+        }
       },
       scrollToBlock(blockId: string) {
         const el = blockElRefs.current.get(blockId);
@@ -520,15 +584,17 @@ export const NoteBlockEditor = forwardRef<
       },
     }),
     [
-      activeBlockId,
       focusBlockInput,
+      getActiveBlock,
       handleInsertTable,
       insertBlockAfter,
+      isEmptyTextBlock,
       noteId,
       onActiveBlockChange,
       onCreateSubPage,
       sortedBlocks,
       triggerFilePicker,
+      updateBlock,
     ],
   );
 
@@ -559,10 +625,8 @@ export const NoteBlockEditor = forwardRef<
         return;
       }
       if (option.type === "page") {
-        await deleteBlock(blockId);
-        const idx = sortedBlocks.findIndex((b) => b.id === blockId);
-        const prevId = idx > 0 ? sortedBlocks[idx - 1].id : null;
-        await onCreateSubPage(prevId);
+        await updateBlock(blockId, { type: "text", content: { text: "" } });
+        await onCreateSubPage(blockId);
         return;
       }
       await updateBlock(blockId, {
@@ -573,11 +637,9 @@ export const NoteBlockEditor = forwardRef<
       focusBlockInput(blockId, false);
     },
     [
-      deleteBlock,
       focusBlockInput,
       onActiveBlockChange,
       onCreateSubPage,
-      sortedBlocks,
       triggerFilePicker,
       updateBlock,
     ],
