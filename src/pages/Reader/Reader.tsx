@@ -92,9 +92,24 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const panelOpen = useSidePanelStore((s) => s.content !== null);
   const closePanel = useSidePanelStore((s) => s.close);
   const rawCommentaryVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
-  const commentaryVerseRanges = panelOpen ? rawCommentaryVerseRanges : EMPTY_VERSE_RANGES;
+  const commentaryRangesChapterId = useResourcesStore((s) => s.activeCommentaryChapterId);
+  const commentaryScrollSeq = useResourcesStore((s) => s.commentaryScrollSeq);
   const activeTab = useResourcesStore((s) => s.activeTab);
   const dimCenter = panelOpen && activeTab === "compare";
+
+  const activeChapterObj = useMemo(
+    () => stableChapters.find((c) => c.number === activeChapter) ?? null,
+    [stableChapters, activeChapter],
+  );
+
+  // Only apply commentary highlights when they belong to the currently active chapter
+  const commentaryVerseRanges =
+    panelOpen &&
+    activeTab === "commentary" &&
+    activeChapterObj != null &&
+    commentaryRangesChapterId === activeChapterObj.id
+      ? rawCommentaryVerseRanges
+      : EMPTY_VERSE_RANGES;
 
   // Register main scroll container + bidirectional compare sync
   useEffect(() => {
@@ -118,20 +133,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     return commentaryVerseRanges.reduce((min, r) => (r.from < min ? r.from : min), commentaryVerseRanges[0].from);
   }, [commentaryVerseRanges]);
 
-  useEffect(() => {
-    if (
-      topmostCommentaryVerse == null ||
-      !panelOpen ||
-      activeTab !== "commentary" ||
-      isScrollingProgrammatically.current
-    ) {
-      return;
-    }
-    const el = scrollContainerRef.current?.querySelector(
-      `[data-chapter="${activeChapter}"][data-verse="${topmostCommentaryVerse}"]`,
-    ) as HTMLElement | null;
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [topmostCommentaryVerse, panelOpen, activeTab, activeChapter]);
+  const lastHandledCommentaryScrollSeqRef = useRef(commentaryScrollSeq);
 
   const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
@@ -171,8 +173,12 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     isScrollingProgrammatically.current = true;
 
     let rafId = 0;
+    let idleTimerId: ReturnType<typeof setTimeout> | undefined;
+
     const unlock = () => {
-      clearTimeout(timeoutId);
+      clearTimeout(maxTimerId);
+      clearTimeout(idleTimerId);
+      container.removeEventListener("scroll", onScroll);
       container.removeEventListener("scrollend", onScrollEnd);
       container.removeEventListener("wheel", unlock);
       container.removeEventListener("touchstart", unlock);
@@ -181,24 +187,91 @@ export function Reader({ tabId, bookId }: ReaderProps) {
       isScrollingProgrammatically.current = false;
     };
 
+    const onScroll = () => {
+      clearTimeout(idleTimerId);
+      idleTimerId = setTimeout(unlock, 180);
+    };
+
     const onScrollEnd = () => {
       rafId = requestAnimationFrame(unlock);
     };
 
-    // Safety fallback in case scrollend doesn't fire
-    const timeoutId = setTimeout(unlock, 1500);
+    // Safety ceiling in case neither scrollend nor scroll events complete
+    const maxTimerId = setTimeout(unlock, 3000);
+    idleTimerId = setTimeout(unlock, 500);
+    container.addEventListener("scroll", onScroll, { passive: true });
     container.addEventListener("scrollend", onScrollEnd, { once: true });
     container.addEventListener("wheel", unlock, { once: true, passive: true });
     container.addEventListener("touchstart", unlock, { once: true, passive: true });
 
     scrollCleanupRef.current = () => {
-      clearTimeout(timeoutId);
+      clearTimeout(maxTimerId);
+      clearTimeout(idleTimerId);
+      container.removeEventListener("scroll", onScroll);
       container.removeEventListener("scrollend", onScrollEnd);
       container.removeEventListener("wheel", unlock);
       container.removeEventListener("touchstart", unlock);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, []);
+
+  // Scroll the active chapter to follow ONLY explicit user scrolling in the commentary panel.
+  // Clamps scrollTop to stay within the active chapter's own bounds and locks programmatic
+  // scroll tracking so centering verses 1-4 can NEVER expose the previous chapter and cascade upward.
+  useEffect(() => {
+    if (commentaryScrollSeq === lastHandledCommentaryScrollSeqRef.current) return;
+    lastHandledCommentaryScrollSeqRef.current = commentaryScrollSeq;
+
+    if (
+      topmostCommentaryVerse == null ||
+      !panelOpen ||
+      activeTab !== "commentary" ||
+      isScrollingProgrammatically.current
+    ) {
+      return;
+    }
+
+    const container = scrollContainerRef.current;
+    const chapterEl = chapterRefs.current.get(activeChapter);
+    const verseEl = container?.querySelector(
+      `[data-chapter="${activeChapter}"][data-verse="${topmostCommentaryVerse}"]`,
+    ) as HTMLElement | null;
+    if (!container || !chapterEl || !verseEl) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const chapterRect = chapterEl.getBoundingClientRect();
+    const verseRect = verseEl.getBoundingClientRect();
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+
+    const minChapterTop =
+      activeChapter === 1
+        ? 0
+        : Math.max(0, container.scrollTop + (chapterRect.top - containerRect.top) - 16);
+    const maxChapterTop = Math.min(
+      maxScroll,
+      Math.max(
+        minChapterTop,
+        container.scrollTop + (chapterRect.bottom - containerRect.top) - containerRect.height,
+      ),
+    );
+    const idealTarget =
+      container.scrollTop +
+      (verseRect.top - containerRect.top) -
+      (containerRect.height - verseRect.height) / 2;
+    const clampedTarget = Math.max(minChapterTop, Math.min(idealTarget, maxChapterTop));
+
+    if (Math.abs(container.scrollTop - clampedTarget) < 2) return;
+
+    lockProgrammaticScroll(container);
+    container.scrollTo({ top: clampedTarget, behavior: "smooth" });
+  }, [
+    commentaryScrollSeq,
+    topmostCommentaryVerse,
+    panelOpen,
+    activeTab,
+    activeChapter,
+    lockProgrammaticScroll,
+  ]);
 
   // Load commentary or cross-refs ONLY when the right panel is open and showing that tab
   useEffect(() => {
@@ -331,7 +404,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
       } else {
         const containerTop = container.getBoundingClientRect().top;
         const elTop = el.getBoundingClientRect().top;
-        const rawTarget = container.scrollTop + (elTop - containerTop) - 32;
+        const rawTarget = container.scrollTop + (elTop - containerTop) - 16;
         const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
         container.scrollTop = Math.max(0, Math.min(rawTarget, maxScroll));
       }
@@ -367,7 +440,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
           setActiveChapter(Math.min(...visibleChapters.current));
         }
       },
-      { root: scrollContainerRef.current, threshold: 0.01 },
+      { root: scrollContainerRef.current, rootMargin: "-24px 0px 0px 0px", threshold: 0 },
     );
 
     const visibleSet = visibleChapters.current;
@@ -392,7 +465,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
           ? 0
           : container.scrollTop +
             (el.getBoundingClientRect().top - container.getBoundingClientRect().top) -
-            32;
+            16;
       const clampedTarget = Math.max(0, Math.min(rawTarget, maxScroll));
 
       setActiveChapter(n);
