@@ -37,11 +37,12 @@ export function NoteEditor({
   const createNote = useNotesStore((s) => s.createNote);
   const updateBlock = useNotesStore((s) => s.updateBlock);
   const insertBlockAfter = useNotesStore((s) => s.insertBlockAfter);
+  const undo = useNotesStore((s) => s.undo);
+  const redo = useNotesStore((s) => s.redo);
 
   const editorRef = useRef<NoteBlockEditorHandle>(null);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
-  const [titleDraft, setTitleDraft] = useState(note.title);
   const [activeBlockId, setActiveBlockId] = useState<string | null>(
     () => blocks[0]?.id ?? null,
   );
@@ -65,6 +66,27 @@ export function NoteEditor({
     if (!meta.parentNoteId) return null;
     return notes.find((n) => n.id === meta.parentNoteId && !n.is_deleted) ?? null;
   }, [meta.parentNoteId, notes]);
+
+  // Unified Undo / Redo keyboard shortcuts (Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Ctrl/Cmd+Y)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          void redo(note.id);
+        } else {
+          void undo(note.id);
+        }
+      } else if (key === "y" && !e.shiftKey) {
+        e.preventDefault();
+        void redo(note.id);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [note.id, redo, undo]);
 
   // Sync outline highlight as the user scrolls the center canvas
   useEffect(() => {
@@ -112,7 +134,6 @@ export function NoteEditor({
 
   const handleTitleChange = useCallback(
     (nextTitle: string) => {
-      setTitleDraft(nextTitle);
       void updateNote(note.id, { title: nextTitle });
     },
     [note.id, updateNote],
@@ -215,7 +236,7 @@ export function NoteEditor({
     <div className="flex flex-row h-full w-full gap-4 lg:gap-6 px-2 pb-2 bg-surface-0 overflow-hidden">
       {/* Left SidePane: In-note navigation (Back + Headings Outline) */}
       <NoteOutlinePane
-        noteTitle={titleDraft}
+        noteTitle={note.title}
         backLabel={parentNote ? parentNote.title || "Parent Page" : "All Notes"}
         blocks={sortedBlocks}
         activeHeadingId={activeHeadingId}
@@ -236,7 +257,7 @@ export function NoteEditor({
             <div className="pb-2 px-1 border-b border-border-gray-1">
               <input
                 type="text"
-                value={titleDraft}
+                value={note.title}
                 onChange={(e) => handleTitleChange(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {

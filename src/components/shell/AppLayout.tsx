@@ -5,8 +5,10 @@ import { WindowTitleBar } from "./WindowTitleBar";
 import { NavBreadcrumb } from "./NavBreadcrumb";
 import { TopBar } from "./TopBar";
 import { ProfilePill } from "./ProfilePill";
+import { NotePathBreadcrumb, NoteHeaderActions } from "./NoteHeaderBar";
 import { useSidePanelStore } from "@/stores/sidePanel.store";
 import { useReaderUIStore } from "@/stores/readerUI.store";
+import { useNotesStore } from "@/stores/notes.store";
 import { Button, FooterBlur, Toaster } from "@components/primitives";
 import { SearchBar } from "./SearchBar";
 import { PanelLeft, PanelRight } from "lucide-react";
@@ -48,9 +50,18 @@ export function AppLayout() {
   const panelContent = useSidePanelStore((s) => s.content);
   const togglePanel = useSidePanelStore((s) => s.toggle);
   const closePanel = useSidePanelStore((s) => s.close);
+  const notes = useNotesStore((s) => s.notes);
+  const currentNote = useNotesStore((s) => s.currentNote);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const isReader = !outlet && activeTab?.type === "reader";
+  const isNotesTab =
+    !outlet && (activeTab?.type === "notes-list" || activeTab?.type === "note");
+  const activeNote =
+    isNotesTab && currentNote && !currentNote.is_deleted
+      ? notes.find((n) => n.id === currentNote.id && !n.is_deleted) ?? null
+      : null;
+
   const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
 
@@ -66,9 +77,16 @@ export function AppLayout() {
         <div className="flex flex-col flex-1 min-w-0 bg-surface-0 border border-border-gray-1 rounded-2xl overflow-hidden">
           <TopBar
             left={<NavBreadcrumb />}
-            center={<SearchBar className="w-[clamp(160px,25vw,384px)]" />}
+            center={
+              activeNote ? (
+                <NotePathBreadcrumb note={activeNote} />
+              ) : (
+                <SearchBar className="w-[clamp(160px,25vw,384px)]" />
+              )
+            }
             right={
-              <>
+              <div className="flex items-center gap-2">
+                {activeNote && <NoteHeaderActions note={activeNote} />}
                 <ProfilePill />
                 {isReader && (
                   <Button
@@ -92,7 +110,7 @@ export function AppLayout() {
                     onClick={() => togglePanel("resources")}
                   />
                 )}
-              </>
+              </div>
             }
           />
 
