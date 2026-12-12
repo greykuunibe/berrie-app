@@ -15,7 +15,7 @@
   --color-brand: #1e74dd;
 
   /* SURFACE (Craft light paper hierarchy) */
-  --color-surface-0: #f5f5f4;
+  --color-surface-0: #fcfdfe;
   --color-surface-1: #ffffff;
   --color-surface-2: #eeeeec;
   --color-surface-3: #e3e2df;
@@ -45,7 +45,7 @@
   --color-selection-bg: #dbeafe;
 
   /* FONTS */
-  --font-dm-sans: "DM Sans", sans-serif;
+  --font-inter: "Inter Variable", sans-serif;
   --font-alter-bridge: "Alter Bridge", serif;
 }
 
@@ -54,7 +54,7 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-family: var(--font-dm-sans);
+    font-family: var(--font-inter);
     /* Default outline color so `transition-colors` (which animates
        outline-color) doesn't flash the dark UA default before ours. */
     outline-color: var(--color-border-gray-1);
@@ -159,7 +159,7 @@
 /* WINDOW TITLE BAR */
 
 .window-titlebar {
-  background-color: var(--color-surface-0);
+  background-color: var(--color-surface-2);
   height: 35px;
   display: flex;
   align-items: center;

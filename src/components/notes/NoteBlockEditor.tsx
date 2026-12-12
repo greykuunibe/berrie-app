@@ -126,6 +126,78 @@ function autoResize(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
+interface PastedTextBlock {
+  type: NoteBlockType;
+  text: string;
+}
+
+function getPastedTextBlocks(html: string, plainText: string): PastedTextBlock[] {
+  if (html) {
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const blocks: PastedTextBlock[] = [];
+
+    function getText(element: Element): string {
+      const copy = element.cloneNode(true) as Element;
+      copy.querySelectorAll("br").forEach((lineBreak) => lineBreak.replaceWith("\n"));
+      return (copy.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    }
+
+    function visit(node: Node, listType?: "bullet" | "numbered") {
+      if (!(node instanceof Element)) return;
+      const tag = node.tagName.toLowerCase();
+
+      if (tag === "ul" || tag === "ol") {
+        const childListType = tag === "ol" ? "numbered" : "bullet";
+        node.childNodes.forEach((child) => visit(child, childListType));
+        return;
+      }
+
+      if (tag === "li") {
+        const copy = node.cloneNode(true) as Element;
+        copy.querySelectorAll("ul, ol").forEach((nestedList) => nestedList.remove());
+        const text = getText(copy);
+        if (text) blocks.push({ type: listType ?? "bullet", text });
+        node.querySelectorAll(":scope > ul, :scope > ol").forEach((nestedList) =>
+          visit(nestedList, listType),
+        );
+        return;
+      }
+
+      const childBlocks = Array.from(node.children).some((child) =>
+        /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|LI|SECTION|ARTICLE)$/.test(child.tagName),
+      );
+      if (childBlocks) {
+        node.childNodes.forEach((child) => visit(child, listType));
+        return;
+      }
+
+      const text = getText(node);
+      if (!text) return;
+      let type: NoteBlockType = listType ?? "text";
+      if (!listType) {
+        if (/^h[1-6]$/.test(tag)) {
+          const level = Number(tag.slice(1));
+          type = level <= 1 ? "h1" : level === 2 ? "h2" : "h3";
+        } else if (tag === "blockquote") {
+          type = "quote";
+        } else if (tag === "pre") {
+          type = "code";
+        }
+      }
+      blocks.push({ type, text });
+    }
+
+    document.body.childNodes.forEach((node) => visit(node));
+    if (blocks.length > 0) return blocks;
+  }
+
+  const lines = plainText.replace(/\r\n?/g, "\n").split(/\n+/);
+  return lines
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .map((text) => ({ type: "text" as const, text }));
+}
+
 // ── Floating Text Selection Toolbar (matches Figma Note - Open - FontChange) ──
 
 interface FloatingToolbarState {
@@ -195,6 +267,7 @@ export const NoteBlockEditor = forwardRef<
   const [expandedVerseIds, setExpandedVerseIds] = useState<Set<string>>(() => new Set());
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
+  const [hoveredDragHandleBlockId, setHoveredDragHandleBlockId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<{
     blockId: string;
     fromIndex: number;
@@ -576,6 +649,53 @@ export const NoteBlockEditor = forwardRef<
     [focusBlockInput, insertBlockAfter, noteId, onActiveBlockChange, slashMenu?.blockId, updateBlock],
   );
 
+  const handleTextPaste = useCallback(
+    async (
+      e: React.ClipboardEvent<HTMLTextAreaElement>,
+      block: NoteBlock,
+    ) => {
+      const pastedBlocks = getPastedTextBlocks(
+        e.clipboardData.getData("text/html"),
+        e.clipboardData.getData("text/plain"),
+      );
+      if (pastedBlocks.length <= 1) return;
+
+      e.preventDefault();
+      const textarea = e.currentTarget;
+      const before = textarea.value.slice(0, textarea.selectionStart);
+      const after = textarea.value.slice(textarea.selectionEnd);
+      const firstBlock = pastedBlocks[0];
+      if (!firstBlock) return;
+
+      await updateBlock(block.id, {
+        type: firstBlock.type,
+        content: { ...block.content, text: before + firstBlock.text },
+      });
+
+      let previousBlockId = block.id;
+      let lastBlockId = block.id;
+      for (let pastedIndex = 1; pastedIndex < pastedBlocks.length; pastedIndex++) {
+        const pastedBlock = pastedBlocks[pastedIndex];
+        if (!pastedBlock) continue;
+        const text =
+          pastedIndex === pastedBlocks.length - 1
+            ? pastedBlock.text + after
+            : pastedBlock.text;
+        const created = await insertBlockAfter(noteId, previousBlockId, pastedBlock.type, {
+          text,
+        });
+        if (created) {
+          previousBlockId = created.id;
+          lastBlockId = created.id;
+        }
+      }
+
+      onActiveBlockChange(lastBlockId);
+      focusBlockInput(lastBlockId);
+    },
+    [focusBlockInput, insertBlockAfter, noteId, onActiveBlockChange, updateBlock],
+  );
+
   const handleTextKeyDown = useCallback(
     async (
       e: React.KeyboardEvent<HTMLTextAreaElement>,
@@ -836,6 +956,14 @@ export const NoteBlockEditor = forwardRef<
               else blockElRefs.current.delete(block.id);
             }}
             onClick={() => onActiveBlockChange(block.id)}
+            onPointerMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const isNearBlockStart =
+                e.clientX >= rect.left - 28 &&
+                e.clientX <= rect.left + rect.width * 0.1;
+              setHoveredDragHandleBlockId(isNearBlockStart ? block.id : null);
+            }}
+            onPointerLeave={() => setHoveredDragHandleBlockId(null)}
             className={`group/block relative flex items-start rounded-lg transition-all ${
               isDraggedBlock ? "opacity-40 bg-surface-0" : ""
             }`}
@@ -861,9 +989,9 @@ export const NoteBlockEditor = forwardRef<
             {/* Left hover gutter: drag handle button for block reordering */}
             <div
               className={`absolute -left-7 top-1.5 flex items-center transition-opacity ${
-                isActive || isMenuOpen || isDraggedBlock
+                hoveredDragHandleBlockId === block.id || isDraggedBlock
                   ? "opacity-100"
-                  : "opacity-0 group-hover/block:opacity-100"
+                  : "opacity-0"
               }`}
             >
               <button
@@ -876,6 +1004,7 @@ export const NoteBlockEditor = forwardRef<
                   e.stopPropagation();
                   setBlockMenuId(null);
                   setSlashMenu(null);
+                  setHoveredDragHandleBlockId(block.id);
                   onActiveBlockChange(block.id);
                   setDragState({
                     blockId: block.id,
@@ -1070,6 +1199,7 @@ export const NoteBlockEditor = forwardRef<
                     onSelect={(e) =>
                       handleTextareaSelect(block.id, e.currentTarget)
                     }
+                    onPaste={(e) => void handleTextPaste(e, block)}
                     onChange={(e) =>
                       handleTextChange(block, e.target.value, e.currentTarget)
                     }
@@ -1484,7 +1614,7 @@ function SubPageBlockView({
           e.stopPropagation();
           if (childId) onOpenSubPage(childId);
         }}
-        className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-[7px] hover:bg-surface-0 transition-colors cursor-pointer"
+        className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-[7px] hover:bg-surface-2 transition-colors cursor-pointer"
       >
         <FeatureCover type="note" size="xs" title="" />
         <span className="text-sm font-medium leading-[18px] text-text-primary underline underline-offset-2">

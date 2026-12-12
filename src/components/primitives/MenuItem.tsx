@@ -19,7 +19,7 @@ export function MenuItem({
     : variant === "brand"
       ? "brand-gradient border border-border-brand text-text-inverted element-box-shadow"
       : variant === "primary"
-        ? "bg-surface-1 border border-border-gray-1 text-text-primary element-box-shadow hover:bg-surface-0"
+        ? "bg-surface-1 border border-border-gray-1 text-text-primary element-box-shadow hover:bg-surface-2"
         : variant === "hovered"
           ? "bg-surface-2 text-text-primary"
           : "text-text-primary hover:bg-surface-2";

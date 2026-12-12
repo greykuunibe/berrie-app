@@ -12,9 +12,9 @@ import {
   Copy,
   Download,
   Notes,
+  PaperPlane,
   Resources,
   Search,
-  Share,
 } from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
 import { useSearchStore } from "@/stores/search.store";
@@ -327,7 +327,7 @@ export function NoteHeaderActions({ note }: NoteHeaderActionsProps) {
         <Button
           variant="brand"
           size="md"
-          icon={Share}
+          icon={PaperPlane}
           iconSize={16}
           onClick={() => setShareOpen((v) => !v)}
         >

@@ -152,6 +152,16 @@ export function extractBlockPlainText(block: NoteBlock): string {
   return typeof c.text === "string" ? c.text.replace(/<[^>]+>/g, "") : "";
 }
 
+export function buildNotePreview(blocks: NoteBlock[]): string {
+  const text = [...blocks]
+    .sort((a, b) => a.position - b.position)
+    .map(extractBlockPlainText)
+    .map((value) => value.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ");
+  return text.length > 500 ? `${text.slice(0, 500).trimEnd()}…` : text;
+}
+
 export function exportNoteToMarkdown(title: string, blocks: NoteBlock[]): string {
   const lines: string[] = [`# ${title || "Untitled"}`, ""];
   let numIndex = 1;

@@ -163,7 +163,7 @@ export function SearchBar({ className }: { className?: string }) {
                         <button
                           key={item.id}
                           type="button"
-                          className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-0 transition-colors rounded-lg"
+                          className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-2 transition-colors rounded-lg"
                           onClick={(e) => { e.stopPropagation(); handleOpenRecent(item); }}
                         >
                           <Icon icon={Bible} size={14} color="muted" />
@@ -175,7 +175,7 @@ export function SearchBar({ className }: { className?: string }) {
                   )}
                   <button
                     type="button"
-                    className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-0 transition-colors rounded-lg"
+                    className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-2 transition-colors rounded-lg"
                     onClick={(e) => { e.stopPropagation(); handleCreateNote(); }}
                   >
                     <Icon icon={Note} size={14} color="muted" />
@@ -195,7 +195,7 @@ export function SearchBar({ className }: { className?: string }) {
                     <button
                       key={n.id}
                       type="button"
-                      className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-0 transition-colors rounded-lg"
+                      className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-2 transition-colors rounded-lg"
                       onClick={(e) => { e.stopPropagation(); handleSelectNote(n); }}
                     >
                       <Icon icon={Note} size={14} color="brand" />
@@ -217,7 +217,7 @@ export function SearchBar({ className }: { className?: string }) {
                 <button
                   key={r.verse_id}
                   type="button"
-                  className="flex flex-col items-start w-full px-3 py-2.5 text-left hover:bg-surface-0 transition-colors gap-0.5 rounded-lg"
+                  className="flex flex-col items-start w-full px-3 py-2.5 text-left hover:bg-surface-2 transition-colors gap-0.5 rounded-lg"
                   onClick={(e) => { e.stopPropagation(); handleSelectResult(r); }}
                 >
                   <span className="text-xs font-semibold text-text-brand">

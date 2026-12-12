@@ -219,7 +219,7 @@ export function PageBlock({
       onClick={onClick}
       className={[
         "flex items-center justify-between gap-3 w-full p-3 rounded-xl",
-        "bg-surface-1 border border-border-gray-1 element-box-shadow hover:bg-surface-0 transition-colors cursor-pointer text-left",
+        "bg-surface-1 border border-border-gray-1 element-box-shadow hover:bg-surface-2 transition-colors cursor-pointer text-left",
         className,
       ]
         .filter(Boolean)

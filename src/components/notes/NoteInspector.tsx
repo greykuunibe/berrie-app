@@ -84,7 +84,7 @@ const FONT_OPTIONS: Array<{
   label: string;
   fontFamily: string;
 }> = [
-  { id: "sans", prefix: "Da", label: "Default", fontFamily: "var(--font-dm-sans)" },
+  { id: "sans", prefix: "In", label: "Default", fontFamily: "var(--font-inter)" },
   { id: "serif", prefix: "Se", label: "Serif", fontFamily: "Georgia, 'Times New Roman', serif" },
   {
     id: "mono",

@@ -20,6 +20,7 @@ export interface VerseBlockProps {
   number: number;
   text: string;
   highlights?: TextHighlight[];
+  selectedRanges?: Array<{ start: number; end: number }>;
   hasNote?: boolean;
   noteTitle?: string;
   noteSubtitle?: string;
@@ -36,43 +37,84 @@ export interface VerseBlockProps {
 }
 
 const EMPTY_HIGHLIGHTS: TextHighlight[] = [];
+const EMPTY_SELECTED_RANGES: Array<{ start: number; end: number }> = [];
 
 // ── Render highlighted + reacted text ────────────────────────────────────────
 
 function renderHighlightedText(
   text: string,
   highlights: TextHighlight[],
+  selectedRanges: Array<{ start: number; end: number }>,
   verseNumber: number,
   onHighlightClick?: (start: number, end: number, color: HighlightColor, rect: DOMRect, verseNumber: number) => void,
+  searchQuery?: string,
+  searchRange?: { start: number; end: number },
 ) {
-  if (!highlights.length) return <>{text}</>;
+  const searchRanges: Array<{ start: number; end: number }> = [];
+  if (searchQuery) {
+    const query = searchQuery.toLowerCase();
+    const lowerText = text.toLowerCase();
+    let cursor = 0;
+    while (cursor < text.length) {
+      const start = lowerText.indexOf(query, cursor);
+      if (start < 0) break;
+      searchRanges.push({ start, end: start + query.length });
+      cursor = start + query.length;
+    }
+  }
+  if (!highlights.length && !selectedRanges.length && !searchRanges.length) {
+    return <>{text}</>;
+  }
 
   const pts = [
     ...new Set([
       0,
       text.length,
       ...highlights.flatMap((h) => [h.start, h.end]),
+      ...selectedRanges.flatMap((range) => [range.start, range.end]),
+      ...searchRanges.flatMap((range) => [range.start, range.end]),
     ]),
   ].sort((a, b) => a - b);
 
   const atoms = pts.slice(0, -1).map((start, i) => {
     const end = pts[i + 1];
     const hl = highlights.find((h) => h.start <= start && h.end >= end) ?? null;
-    return { start, end, content: text.slice(start, end), hl };
+    const isSelected = selectedRanges.some(
+      (range) => range.start <= start && range.end >= end,
+    );
+    const search = searchRanges.find(
+      (range) => range.start <= start && range.end >= end,
+    );
+    const isSearchFill =
+      search !== undefined &&
+      searchRange?.start === search.start &&
+      searchRange.end === search.end;
+    return { start, end, content: text.slice(start, end), hl, isSelected, search, isSearchFill };
   });
 
   const nodes: ReactNode[] = atoms.map((atom, i) =>
-    atom.hl ? (
+    atom.hl || atom.isSelected || atom.search ? (
       <mark
         key={`hl-${atom.start}-${i}`}
         style={{
-          background: HIGHLIGHT_COLORS[atom.hl.color].bg,
+          background: atom.isSelected
+            ? "var(--color-selection-bg)"
+            : atom.isSearchFill
+              ? "var(--color-highlight-search-bg)"
+              : atom.search
+                ? "transparent"
+                : atom.hl
+                  ? HIGHLIGHT_COLORS[atom.hl.color].bg
+                  : "transparent",
           color: "var(--color-text-primary)",
-          borderRadius: 2,
+          border: atom.search
+            ? "1.5px solid var(--color-highlight-search-border)"
+            : undefined,
+          borderRadius: atom.search ? 3 : 2,
           paddingInline: 1,
-          cursor: "pointer",
+          cursor: atom.hl ? "pointer" : undefined,
         }}
-        onClick={(e) => {
+        onClick={atom.hl ? (e) => {
           e.stopPropagation();
           onHighlightClick?.(
             atom.hl!.start,
@@ -81,7 +123,7 @@ function renderHighlightedText(
             (e.currentTarget as HTMLElement).getBoundingClientRect(),
             verseNumber,
           );
-        }}
+        } : undefined}
       >
         {atom.content}
       </mark>
@@ -99,6 +141,7 @@ export const VerseBlock = memo(function VerseBlock({
   number,
   text,
   highlights = EMPTY_HIGHLIGHTS,
+  selectedRanges = EMPTY_SELECTED_RANGES,
   hasNote,
   noteTitle,
   noteSubtitle,
@@ -118,46 +161,6 @@ export const VerseBlock = memo(function VerseBlock({
     [number, onRegisterTextRef, onRegisterVerseRef],
   );
 
-  function renderWithSearch() {
-    if (!searchQuery) {
-      return renderHighlightedText(text, highlights, number, onHighlightClick);
-    }
-
-    const q = searchQuery.toLowerCase();
-    const lower = text.toLowerCase();
-    const segments: { content: string; isFill: boolean; isMatch: boolean }[] = [];
-    let cursor = 0;
-
-    while (cursor < text.length) {
-      const idx = lower.indexOf(q, cursor);
-      if (idx < 0) { segments.push({ content: text.slice(cursor), isFill: false, isMatch: false }); break; }
-      if (idx > cursor) segments.push({ content: text.slice(cursor, idx), isFill: false, isMatch: false });
-      const isFill = !!(searchRange && searchRange.start === idx && searchRange.end === idx + q.length);
-      segments.push({ content: text.slice(idx, idx + q.length), isFill, isMatch: true });
-      cursor = idx + q.length;
-    }
-
-    return (
-      <>
-        {segments.map((seg, i) =>
-          seg.isMatch ? (
-            <mark key={i} style={{
-              background: seg.isFill ? "var(--color-highlight-search-bg)" : "transparent",
-              color: "var(--color-text-primary)",
-              border: "1.5px solid var(--color-highlight-search-border)",
-              borderRadius: 3,
-              paddingInline: 1,
-            }}>
-              {seg.content}
-            </mark>
-          ) : (
-            <span key={i}>{seg.content}</span>
-          ),
-        )}
-      </>
-    );
-  }
-
   return (
     <div className="relative self-stretch flex items-baseline gap-1.5">
       <span className="text-xs font-medium leading-4 text-text-muted shrink-0 select-none cursor-default">
@@ -168,7 +171,15 @@ export const VerseBlock = memo(function VerseBlock({
         ref={handleSpanRef}
         className={`text-base font-medium leading-6.25 grow cursor-text ${dimText ? "text-text-muted" : "text-text-primary"}`}
       >
-        {renderWithSearch()}
+        {renderHighlightedText(
+          text,
+          highlights,
+          selectedRanges,
+          number,
+          onHighlightClick,
+          searchQuery,
+          searchRange,
+        )}
       </span>
 
       {hasNote && (

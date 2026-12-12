@@ -159,6 +159,16 @@ export const ChapterBlock = memo(function ChapterBlock({
     return map;
   }, [chapterHighlights, verses]);
 
+  const selectedRangesByVerse = useMemo(() => {
+    const map = new Map<number, Array<{ start: number; end: number }>>();
+    for (const range of activeSelection?.ranges ?? []) {
+      const ranges = map.get(range.verseNumber) ?? [];
+      ranges.push({ start: range.start, end: range.end });
+      map.set(range.verseNumber, ranges);
+    }
+    return map;
+  }, [activeSelection]);
+
   const versesByNumber = useMemo(() => {
     const map = new Map<number, Verse>();
     for (const v of verses) map.set(v.number, v);
@@ -282,6 +292,7 @@ export const ChapterBlock = memo(function ChapterBlock({
                     text={v.text}
                     dimText={dimText}
                     highlights={highlightsByVerse.get(v.number) ?? EMPTY_TEXT_HIGHLIGHTS}
+                    selectedRanges={selectedRangesByVerse.get(v.number) ?? []}
                     hasNote={(chapterNotes[v.number]?.length ?? 0) > 0}
                     searchQuery={searchQuery}
                     searchRange={vSearchRange}

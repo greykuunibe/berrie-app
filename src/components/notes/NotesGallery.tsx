@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   ContextMenuPortal,
@@ -20,6 +20,7 @@ import {
 } from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
 import {
+  buildNotePreview,
   exportNoteToMarkdown,
   formatRelativeTime,
 } from "@/lib/note-templates";
@@ -54,6 +55,8 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
   const notes = useNotesStore((s) => s.notes);
   const metaByNote = useNotesStore((s) => s.metaByNote);
   const blocksByNote = useNotesStore((s) => s.blocksByNote);
+  const notePreviewsById = useNotesStore((s) => s.notePreviewsById);
+  const loadNotePreviews = useNotesStore((s) => s.loadNotePreviews);
   const updateNote = useNotesStore((s) => s.updateNote);
   const updateNoteMeta = useNotesStore((s) => s.updateNoteMeta);
   const duplicateNote = useNotesStore((s) => s.duplicateNote);
@@ -88,6 +91,12 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
       });
   }, [notes, metaByNote]);
 
+  useEffect(() => {
+    void loadNotePreviews(visibleNotes.map((note) => note.id)).catch(() => {
+      toast.error("Couldn't load note previews");
+    });
+  }, [loadNotePreviews, visibleNotes]);
+
   const activeCtxNote = useMemo(() => {
     if (!ctxMenu) return null;
     return notes.find((n) => n.id === ctxMenu.noteId && !n.is_deleted) ?? null;
@@ -121,8 +130,8 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
   const activeMeta = activeCtxNote ? metaByNote[activeCtxNote.id] : undefined;
 
   return (
-    <div className="relative h-full w-full px-2 pb-2 bg-surface-0">
-      <div className="relative h-full w-full bg-surface-1 border border-border-gray-1 rounded-2xl overflow-hidden">
+    <div className="relative h-full w-full">
+      <div className="relative h-full w-full bg-surface-1  overflow-hidden">
         <div className="h-full overflow-y-auto py-14 px-12 lg:px-24">
           {/* Header row — mirrors BibleLibrary (title left, brand CTA right) */}
           <div className="flex items-center justify-between gap-4 pb-10">
@@ -149,6 +158,11 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
               {visibleNotes.map((note) => {
                 const meta = metaByNote[note.id];
                 const isMenuOpen = ctxMenu?.noteId === note.id;
+                const noteBlocks = blocksByNote[note.id];
+                const preview =
+                  noteBlocks === undefined
+                    ? notePreviewsById[note.id] ?? ""
+                    : buildNotePreview(noteBlocks);
 
                 return (
                   <div
@@ -169,6 +183,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                       type="note"
                       size="lg"
                       title={note.title || "Untitled"}
+                      preview={preview}
                       subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
                       surfaceColor={getBackdropBg(meta?.backdrop)}
                       isFavorite={Boolean(meta?.isStarred)}

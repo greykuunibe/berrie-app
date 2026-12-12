@@ -54,7 +54,7 @@ export function NoteOutlinePane({
   return (
     <aside
       aria-label="Note navigation"
-      className="w-[240px] lg:w-[272px] xl:w-[300px] max-w-[320px] shrink-0 h-full bg-surface-0 px-2 py-4 flex flex-col items-start gap-8 overflow-y-auto"
+      className="w-55 lg:w-60 xl:w-65 max-w-[320px] shrink-0 h-full bg-surface-0 px-2 py-4 flex flex-col items-start gap-8 overflow-y-auto"
     >
       <div className="flex flex-col items-start w-full">
         {/* Back pill button */}
@@ -68,7 +68,7 @@ export function NoteOutlinePane({
             onClick={onBack}
             className="font-normal"
           >
-            <span className="truncate max-w-[180px]">{backLabel}</span>
+            <span className="truncate max-w-45">{backLabel}</span>
           </Button>
         </div>
 
@@ -76,7 +76,7 @@ export function NoteOutlinePane({
         <button
           type="button"
           onClick={onJumpToTop}
-          className={`w-full h-[30px] pl-3 pr-3 rounded-full flex items-center text-left text-sm font-normal leading-[18px] transition-colors cursor-pointer hover:bg-surface-2 ${
+          className={`w-full h-7.5 pl-3 pr-3 rounded-full flex items-center text-left text-sm font-normal leading-4.5 transition-colors cursor-pointer hover:bg-surface-2 ${
             isTopActive ? "text-text-brand" : "text-text-primary"
           }`}
         >
@@ -91,7 +91,7 @@ export function NoteOutlinePane({
               key={h.id}
               type="button"
               onClick={() => onJumpToBlock(h.id)}
-              className={`w-full h-[30px] rounded-full flex items-center text-left text-sm font-normal leading-[18px] transition-colors cursor-pointer hover:bg-surface-2 ${getIndentClass(
+              className={`w-full h-7.5 rounded-full flex items-center text-left text-sm font-normal leading-4.5 transition-colors cursor-pointer hover:bg-surface-2 ${getIndentClass(
                 h.type,
               )} ${active ? "text-text-brand" : "text-text-primary"}`}
             >

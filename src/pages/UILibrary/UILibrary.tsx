@@ -1328,7 +1328,7 @@ export function UILibrary() {
                   {filteredIcons.map(([name, IconComp]) => (
                     <div
                       key={name}
-                      className="flex flex-col items-center justify-center gap-2 p-2 rounded-lg hover:bg-surface-0 transition-colors"
+                      className="flex flex-col items-center justify-center gap-2 p-2 rounded-lg hover:bg-surface-2 transition-colors"
                     >
                       <div className="flex items-center justify-center w-12 h-12 bg-surface-1 border border-border-gray-1 rounded-lg element-box-shadow">
                         <Icon icon={IconComp} color="muted" size={16} />

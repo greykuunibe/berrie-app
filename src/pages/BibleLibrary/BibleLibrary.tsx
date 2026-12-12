@@ -245,7 +245,7 @@ export function BibleLibrary() {
                 size="lg"
                 title={book.name}
                 abbreviation={book.abbreviation}
-                surfaceColor={bookCoverColors[book.id]}
+                surfaceColor={bookCoverColors[book.id] ?? "var(--color-surface-1)"}
                 isFavorite={favoriteBookIds.includes(book.id)}
                 onClick={() => handleOpenBook(book)}
                 onContextMenu={(e) => {

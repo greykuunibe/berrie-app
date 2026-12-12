@@ -45,7 +45,7 @@ export function ProfileIconButton({
       className={[
         "inline-flex items-center justify-between h-10 w-16 pl-1 pr-2 rounded-full",
         "bg-surface-1 border border-border-gray-1 element-box-shadow",
-        "hover:bg-surface-0 transition-colors cursor-pointer select-none shrink-0",
+        "hover:bg-surface-2 transition-colors cursor-pointer select-none shrink-0",
         className,
       ]
         .filter(Boolean)

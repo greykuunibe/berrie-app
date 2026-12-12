@@ -13,6 +13,7 @@ import {
   getActiveSessionUserId,
   fetchNotes,
   fetchNoteBlocks,
+  fetchNotePreviewBlocks,
   createNote as createNoteService,
   updateNote as updateNoteService,
   deleteNote as deleteNoteService,
@@ -23,6 +24,7 @@ import {
   reorderBlocks as reorderBlocksService,
 } from "@/lib/notes.service";
 import {
+  buildNotePreview,
   formatDailyTitle,
   todayIsoDate,
   FOLDER_COLORS,
@@ -175,6 +177,7 @@ interface NotesStore {
   currentNote: Note | null;
   blocks: NoteBlock[];
   blocksByNote: Record<string, NoteBlock[]>;
+  notePreviewsById: Record<string, string>;
   metaByNote: Record<string, NoteMeta>;
   historyByNote: Record<string, NoteHistoryStack>;
   folders: NoteFolder[];
@@ -195,6 +198,7 @@ interface NotesStore {
   // Actions
   loadNotes: () => Promise<void>;
   loadBlocks: (noteId: string) => Promise<void>;
+  loadNotePreviews: (noteIds: string[]) => Promise<void>;
   createNote: (
     title?: string,
     opts?: {
@@ -256,6 +260,7 @@ export const useNotesStore = create<NotesStore>()(
       currentNote: null,
       blocks: [],
       blocksByNote: {},
+      notePreviewsById: {},
       metaByNote: {},
       historyByNote: {},
       folders: [
@@ -450,6 +455,7 @@ export const useNotesStore = create<NotesStore>()(
         set({
           currentNote: null,
           blocks: [],
+          notePreviewsById: {},
           historyByNote: {},
           isLoadingNotes: false,
           isLoadingBlocks: false,
@@ -515,6 +521,42 @@ export const useNotesStore = create<NotesStore>()(
           if (reqId !== blocksReqSeq) return;
           set({ isLoadingBlocks: false });
         }
+      },
+
+      loadNotePreviews: async (noteIds) => {
+        const missingIds = [...new Set(noteIds)].filter(
+          (noteId) =>
+            get().blocksByNote[noteId] === undefined &&
+            get().notePreviewsById[noteId] === undefined,
+        );
+        if (missingIds.length === 0 || !(await getActiveSessionUserId())) return;
+
+        const previews = new Map<string, string>();
+        for (let index = 0; index < missingIds.length; index += 8) {
+          const batch = missingIds.slice(index, index + 8);
+          const results = await Promise.all(
+            batch.map(async (noteId) => ({
+              noteId,
+              blocks: await fetchNotePreviewBlocks(noteId),
+            })),
+          );
+          for (const { noteId, blocks } of results) {
+            previews.set(noteId, buildNotePreview(blocks));
+          }
+        }
+
+        set((state) => {
+          const nextPreviews = { ...state.notePreviewsById };
+          for (const [noteId, preview] of previews) {
+            if (
+              state.blocksByNote[noteId] === undefined &&
+              nextPreviews[noteId] === undefined
+            ) {
+              nextPreviews[noteId] = preview;
+            }
+          }
+          return { notePreviewsById: nextPreviews };
+        });
       },
 
       createNote: async (title, opts) => {

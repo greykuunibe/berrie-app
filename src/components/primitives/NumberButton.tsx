@@ -64,7 +64,7 @@ export function NumberButton({
           isLarge ? "rounded-lg" : "rounded-[6px]",
           active
             ? "brand-gradient border border-border-brand element-box-shadow"
-            : "bg-surface-1 border border-border-gray-1 element-box-shadow hover:bg-surface-0",
+            : "bg-surface-1 border border-border-gray-1 element-box-shadow hover:bg-surface-2",
         ].join(" ")}
       >
         <span

@@ -30,6 +30,8 @@ export interface FeatureCoverProps {
   abbreviation?: string;
   /** Note subtitle — e.g. "Updated 2 days ago" */
   subtitle?: string;
+  /** Text snippet shown on note covers in the notes gallery */
+  preview?: string;
   /** Fixed size. Omit for fluid bible cover (fills parent). */
   size?: "lg" | "md" | "sm" | "xs";
   /** Optional custom surface tint for the cover page (e.g. from context menu Color picker) */
@@ -47,6 +49,7 @@ export function FeatureCover({
   title,
   abbreviation,
   subtitle,
+  preview,
   size,
   surfaceColor,
   isFavorite = false,
@@ -212,7 +215,7 @@ export function FeatureCover({
           position: "absolute",
           left: n.pad, right: n.pad,
           top: 3, bottom: n.pad + 1,
-          background: "var(--color-surface-0)",
+          background: "var(--color-surface-1)",
           border: "1px solid var(--color-border-gray-1)",
           boxShadow: "0px 2px 6px rgba(0,0,0,0.04)",
           borderRadius: n.r2,
@@ -241,7 +244,7 @@ export function FeatureCover({
           <div style={{ padding: `${n.titlePad}px ${n.titlePad}px 0` }}>
             <div style={{ borderBottom: "1px solid var(--color-border-gray-1)", paddingBottom: 8 }}>
               <p style={{
-                fontFamily: "DM Sans", fontWeight: 500,
+                fontFamily: "var(--font-inter)", fontWeight: 500,
                 fontSize: n.titleFs, lineHeight: `${n.titleFs + 6}px`,
                 color: "var(--color-text-primary)", margin: 0,
                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
@@ -250,7 +253,7 @@ export function FeatureCover({
               </p>
               {subtitle && (
                 <p style={{
-                  fontFamily: "DM Sans", fontWeight: 400,
+                  fontFamily: "var(--font-inter)", fontWeight: 400,
                   fontSize: n.subFs, lineHeight: `${n.subFs + 4}px`,
                   color: "var(--color-text-muted)", margin: 0,
                 }}>
@@ -259,6 +262,13 @@ export function FeatureCover({
               )}
             </div>
           </div>
+          {preview && (
+            <div style={{ padding: `0 ${n.titlePad}px` }}>
+              <p className="mt-3 text-[13px] leading-[19px] text-text-muted line-clamp-7 break-words">
+                {preview}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

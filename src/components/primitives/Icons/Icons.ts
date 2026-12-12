@@ -39,6 +39,7 @@ export {
   LogOut as SignOut,
   Mail,
   Share2 as Share,
+  Send as PaperPlane,
   CircleArrowUp as Upload,
   Ellipsis as More,
   Inbox as Downloads,

@@ -48,7 +48,7 @@ export function ResourceCard({
     "flex flex-row items-center gap-2 rounded-lg w-full py-1 pl-1 pr-2",
     variant === "elevated"
       ? "bg-surface-1 border border-border-gray-1 element-box-shadow"
-      : "bg-surface-1 hover:bg-surface-0 transition-colors",
+      : "bg-surface-1 hover:bg-surface-2 transition-colors",
   ].join(" ");
 
   return (

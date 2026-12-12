@@ -14,7 +14,7 @@ interface NoteEditorProps {
 }
 
 const FONT_FAMILY_MAP: Record<NoteFont, string> = {
-  sans: "var(--font-dm-sans)",
+  sans: "var(--font-inter)",
   serif: "Georgia, 'Times New Roman', serif",
   mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
 };

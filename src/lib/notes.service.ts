@@ -73,6 +73,17 @@ export async function fetchNoteBlocks(noteId: string, signal?: AbortSignal): Pro
   return ((data ?? []) as NoteBlock[]).map(decodeFromSupabase);
 }
 
+export async function fetchNotePreviewBlocks(noteId: string): Promise<NoteBlock[]> {
+  const { data, error } = await supabase
+    .from("note_blocks")
+    .select("*")
+    .eq("note_id", noteId)
+    .order("position")
+    .limit(5);
+  if (error) throw error;
+  return ((data ?? []) as NoteBlock[]).map(decodeFromSupabase);
+}
+
 export async function createNote(title = "Untitled", id?: string): Promise<Note> {
   const userId = await getActiveSessionUserId();
   const payload: Record<string, string> = { title };
