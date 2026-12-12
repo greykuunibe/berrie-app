@@ -33,7 +33,7 @@ export function MenuItem({
       onClick={onClick}
       disabled={disabled}
       className={[
-        "flex items-center justify-between w-full min-h-6.5 px-2 py-1.5 gap-1.5 rounded-md text-left transition-colors",
+        "flex items-center justify-between w-full min-h-6.5 p-1 gap-1.5 rounded-md text-left transition-colors shrink-0",
         variantClasses,
         disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer",
       ].join(" ")}
