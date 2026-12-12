@@ -16,6 +16,9 @@ const NOTE = {
   sm: { w: 110, h: 140, cardH: 80,  r1: 10, r2: 8,  r3: 6,  pad: 2, titleFs: 8,  subFs: 4,  titlePad: 6  },
 } as const;
 
+import { Icon } from "@components/primitives/Icons";
+import { Favorite } from "@Icons";
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 const TITLE_MAX_LEN: Record<string, number> = { sm: 4, md: 7, lg: 10, fluid: 8 };
@@ -29,7 +32,12 @@ export interface FeatureCoverProps {
   subtitle?: string;
   /** Fixed size. Omit for fluid bible cover (fills parent). */
   size?: "lg" | "md" | "sm" | "xs";
+  /** Optional custom surface tint for the cover page (e.g. from context menu Color picker) */
+  surfaceColor?: string;
+  /** Shows a subtle favorite star badge on the cover */
+  isFavorite?: boolean;
   onClick?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   /** Optional background node rendered inside the cover surface (e.g. ShaderBackground) */
   backgroundNode?: React.ReactNode;
 }
@@ -40,7 +48,10 @@ export function FeatureCover({
   abbreviation,
   subtitle,
   size,
+  surfaceColor,
+  isFavorite = false,
   onClick,
+  onContextMenu,
   backgroundNode,
 }: FeatureCoverProps) {
 
@@ -64,6 +75,7 @@ export function FeatureCover({
       <Tag
         type={onClick ? "button" : undefined}
         onClick={onClick}
+        onContextMenu={onContextMenu}
         className="relative flex shrink-0"
         style={{
           ...outerStyle,
@@ -95,7 +107,7 @@ export function FeatureCover({
           <div
             className="relative flex-1 overflow-hidden"
             style={{
-              background: "var(--color-surface-0)",
+              background: surfaceColor ?? "var(--color-surface-0)",
               border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
               borderRadius: t.r3,
               boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
@@ -106,6 +118,15 @@ export function FeatureCover({
               <div className="absolute inset-0">
                 {backgroundNode}
               </div>
+            )}
+            {/* Favorite star indicator */}
+            {isFavorite && size !== "xs" && (
+              <span
+                aria-label="Favorited"
+                className="absolute top-2.5 right-2.5 z-10 flex items-center justify-center w-6 h-6 rounded-full bg-surface-1/90 border border-border-gray-1 element-box-shadow"
+              >
+                <Icon icon={Favorite} size={13} color="brand" />
+              </span>
             )}
             {/* Book title — Alter Bridge, bottom-center */}
             <span
@@ -138,6 +159,7 @@ export function FeatureCover({
     return (
       <div
         onClick={onClick}
+        onContextMenu={onContextMenu}
         style={{
           width: 29, height: 37,
           borderRadius: 3, padding: 1,
@@ -149,7 +171,7 @@ export function FeatureCover({
           overflow: "hidden",
         }}
       >
-        <div style={{ background: "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
+        <div style={{ background: surfaceColor ?? "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
           {/* Simulated text lines */}
           {[3.41, 4.91, 6.41].map((top, i) => (
             <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "var(--color-text-primary)", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
@@ -162,6 +184,7 @@ export function FeatureCover({
   return (
     <div
       onClick={onClick}
+      onContextMenu={onContextMenu}
       style={{
         width: n.w, height: n.h,
         position: "relative",
@@ -199,13 +222,21 @@ export function FeatureCover({
         <div
           style={{
             position: "absolute", inset: n.pad,
-            background: "var(--color-surface-1)",
+            background: surfaceColor ?? "var(--color-surface-1)",
             border: "1px solid var(--color-border-gray-1)",
             boxShadow: "0px 1px 4px rgba(0,0,0,0.04)",
             borderRadius: n.r3,
             overflow: "hidden",
           }}
         >
+          {isFavorite && (
+            <span
+              aria-label="Favorited"
+              className="absolute bottom-3 right-3 z-10 flex items-center justify-center w-6 h-6 rounded-full bg-surface-1/90 border border-border-gray-1 element-box-shadow"
+            >
+              <Icon icon={Favorite} size={13} color="brand" />
+            </span>
+          )}
           {/* Title area at the top of the page */}
           <div style={{ padding: `${n.titlePad}px ${n.titlePad}px 0` }}>
             <div style={{ borderBottom: "1px solid var(--color-border-gray-1)", paddingBottom: 8 }}>

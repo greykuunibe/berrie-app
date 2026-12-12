@@ -4,7 +4,7 @@ export function Menu({ children, size = "default", className }: MenuProps) {
   return (
     <div
       className={[
-        "flex flex-col text-base items-start p-2 gap-1",
+        "flex flex-col text-base items-start p-3 gap-2",
         size === "sm" ? "w-37.5 min-w-37.5" : "w-50 min-w-50",
         "max-h-75 overflow-y-auto",
         "bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl",

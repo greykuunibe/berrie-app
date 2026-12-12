@@ -1,59 +1,124 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button, EmptyState, FeatureCover, FooterBlur, Menu, MenuItem } from "@components/primitives";
-import { Notes as NotesIcon, More, Copy, Download, Delete } from "@Icons";
+import { useCallback, useMemo, useState } from "react";
+import {
+  Button,
+  ContextMenuPortal,
+  EmptyState,
+  FeatureCover,
+  FooterBlur,
+  MenuDivider,
+  MenuItem,
+} from "@components/primitives";
+import {
+  Color,
+  Copy,
+  Delete,
+  Download,
+  Edit,
+  Favorite,
+  More,
+  Notes as NotesIcon,
+} from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
-import { exportNoteToMarkdown, formatRelativeTime } from "@/lib/note-templates";
+import {
+  exportNoteToMarkdown,
+  formatRelativeTime,
+} from "@/lib/note-templates";
 import { toast } from "@/lib/toast";
-import type { Note } from "@/types";
+import type { Note, NoteBackdrop } from "@/types";
 
 interface NotesGalleryProps {
   onOpenNote: (note: Note) => void;
   onCreateNote: () => void;
 }
 
+const BACKDROP_SWATCHES: Array<{
+  id: NoteBackdrop;
+  label: string;
+  bg: string;
+  swatch: string;
+  border: string;
+}> = [
+  { id: "white", label: "White", bg: "var(--color-surface-1)", swatch: "#FFFFFF", border: "#D6D4D0" },
+  { id: "cream", label: "Cream", bg: "#FEF9EE", swatch: "#FEF3C7", border: "#E5CF47" },
+  { id: "sky", label: "Sky", bg: "#EFF6FF", swatch: "#DBEAFE", border: "#93C5FD" },
+  { id: "sage", label: "Sage", bg: "#F0FDF4", swatch: "#DCFCE7", border: "#86EFAC" },
+  { id: "rose", label: "Rose", bg: "#FFF1F2", swatch: "#FFE4E6", border: "#FDA4AF" },
+];
+
+function getBackdropBg(backdrop?: NoteBackdrop): string | undefined {
+  if (!backdrop || backdrop === "white") return undefined;
+  return BACKDROP_SWATCHES.find((b) => b.id === backdrop)?.bg;
+}
+
 export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
   const notes = useNotesStore((s) => s.notes);
   const metaByNote = useNotesStore((s) => s.metaByNote);
   const blocksByNote = useNotesStore((s) => s.blocksByNote);
+  const updateNote = useNotesStore((s) => s.updateNote);
+  const updateNoteMeta = useNotesStore((s) => s.updateNoteMeta);
   const duplicateNote = useNotesStore((s) => s.duplicateNote);
   const deleteNote = useNotesStore((s) => s.deleteNote);
 
-  const [menuNoteId, setMenuNoteId] = useState<string | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    noteId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [showColorRow, setShowColorRow] = useState(false);
+  const [renamingNote, setRenamingNote] = useState<{
+    id: string;
+    value: string;
+  } | null>(null);
 
-  useEffect(() => {
-    if (!menuNoteId) return;
-    function onDown(e: MouseEvent) {
-      const target = e.target as HTMLElement;
-      if (!target.closest("[data-note-card-menu]")) {
-        setMenuNoteId(null);
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [menuNoteId]);
+  const closeMenu = useCallback(() => {
+    setCtxMenu(null);
+    setShowColorRow(false);
+  }, []);
 
   const visibleNotes = useMemo(() => {
     return notes
       .filter((n) => !n.is_deleted && !metaByNote[n.id]?.parentNoteId)
-      .sort(
-        (a, b) =>
-          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-      );
+      .sort((a, b) => {
+        const aStar = metaByNote[a.id]?.isStarred ? 1 : 0;
+        const bStar = metaByNote[b.id]?.isStarred ? 1 : 0;
+        if (aStar !== bStar) return bStar - aStar;
+        return (
+          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        );
+      });
   }, [notes, metaByNote]);
 
-  function handleExportMarkdown(note: Note) {
-    const blocks = blocksByNote[note.id] ?? [];
-    const md = exportNoteToMarkdown(note.title, blocks);
-    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(note.title || "note").replace(/[^a-z0-9-_]+/gi, "_")}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Exported Markdown");
-    setMenuNoteId(null);
-  }
+  const activeCtxNote = useMemo(() => {
+    if (!ctxMenu) return null;
+    return notes.find((n) => n.id === ctxMenu.noteId && !n.is_deleted) ?? null;
+  }, [ctxMenu, notes]);
+
+  const handleExportMarkdown = useCallback(
+    (note: Note) => {
+      const blocks = blocksByNote[note.id] ?? [];
+      const md = exportNoteToMarkdown(note.title, blocks);
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(note.title || "note").replace(/[^a-z0-9-_]+/gi, "_")}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Exported Markdown");
+      closeMenu();
+    },
+    [blocksByNote, closeMenu],
+  );
+
+  const handleCommitRename = useCallback(() => {
+    if (!renamingNote) return;
+    const trimmed = renamingNote.value.trim();
+    void updateNote(renamingNote.id, { title: trimmed || "Untitled" });
+    setRenamingNote(null);
+    toast.success("Note renamed");
+  }, [renamingNote, updateNote]);
+
+  const activeMeta = activeCtxNote ? metaByNote[activeCtxNote.id] : undefined;
 
   return (
     <div className="relative h-full w-full px-2 pb-2 bg-surface-0">
@@ -82,23 +147,36 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
           ) : (
             <div className="flex flex-wrap gap-6 pb-20">
               {visibleNotes.map((note) => {
-                const isMenuOpen = menuNoteId === note.id;
+                const meta = metaByNote[note.id];
+                const isMenuOpen = ctxMenu?.noteId === note.id;
+
                 return (
                   <div
                     key={note.id}
                     className="group relative transition-transform duration-150 hover:-translate-y-0.5"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setShowColorRow(false);
+                      setCtxMenu({
+                        noteId: note.id,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }}
                   >
                     <FeatureCover
                       type="note"
                       size="lg"
                       title={note.title || "Untitled"}
                       subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
+                      surfaceColor={getBackdropBg(meta?.backdrop)}
+                      isFavorite={Boolean(meta?.isStarred)}
                       onClick={() => onOpenNote(note)}
                     />
 
-                    {/* Subtle card actions button */}
+                    {/* Subtle hover trigger that opens the same context menu */}
                     <div
-                      data-note-card-menu=""
                       className={`absolute top-5 right-5 z-20 transition-opacity ${
                         isMenuOpen
                           ? "opacity-100"
@@ -114,39 +192,20 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                         iconSize={16}
                         iconColor="muted"
                         aria-label="Note actions"
-                        onClick={() =>
-                          setMenuNoteId(isMenuOpen ? null : note.id)
-                        }
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setShowColorRow(false);
+                          setCtxMenu(
+                            isMenuOpen
+                              ? null
+                              : {
+                                  noteId: note.id,
+                                  x: rect.right - 200,
+                                  y: rect.bottom + 6,
+                                },
+                          );
+                        }}
                       />
-
-                      {isMenuOpen && (
-                        <div className="absolute right-0 top-[calc(100%+6px)] z-50">
-                          <Menu>
-                            <MenuItem
-                              icon={Copy}
-                              label="Duplicate"
-                              onClick={() => {
-                                void duplicateNote(note.id);
-                                setMenuNoteId(null);
-                              }}
-                            />
-                            <MenuItem
-                              icon={Download}
-                              label="Export Markdown"
-                              onClick={() => handleExportMarkdown(note)}
-                            />
-                            <MenuItem
-                              icon={Delete}
-                              label="Delete"
-                              onClick={() => {
-                                void deleteNote(note.id);
-                                toast.success("Note deleted");
-                                setMenuNoteId(null);
-                              }}
-                            />
-                          </Menu>
-                        </div>
-                      )}
                     </div>
                   </div>
                 );
@@ -157,6 +216,152 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
 
         <FooterBlur />
       </div>
+
+      {/* Right-click ContextMenu matching Figma Note FeatureCover Menu */}
+      <ContextMenuPortal
+        open={Boolean(ctxMenu && activeCtxNote)}
+        position={{ x: ctxMenu?.x ?? 0, y: ctxMenu?.y ?? 0 }}
+        onClose={closeMenu}
+      >
+        {activeCtxNote && (
+          <>
+            <MenuItem
+              icon={Download}
+              label="Export Markdown"
+              onClick={() => handleExportMarkdown(activeCtxNote)}
+            />
+            <MenuItem
+              icon={Color}
+              label="Color"
+              variant={showColorRow ? "hovered" : "ghost"}
+              onClick={() => setShowColorRow((v) => !v)}
+            />
+            {showColorRow && (
+              <div className="flex items-center justify-between gap-1.5 w-full px-1 py-1">
+                {BACKDROP_SWATCHES.map((swatch) => {
+                  const selected =
+                    (activeMeta?.backdrop ?? "white") === swatch.id;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      title={swatch.label}
+                      aria-label={`Set cover color ${swatch.label}`}
+                      onClick={() => {
+                        updateNoteMeta(activeCtxNote.id, {
+                          backdrop: swatch.id,
+                        });
+                        closeMenu();
+                      }}
+                      className="w-6 h-6 rounded-full cursor-pointer transition-transform hover:scale-110"
+                      style={{
+                        backgroundColor: swatch.swatch,
+                        border: `1.5px solid ${swatch.border}`,
+                        outline: selected
+                          ? "2px solid var(--color-border-brand)"
+                          : undefined,
+                        outlineOffset: selected ? 1 : undefined,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            <MenuItem
+              icon={Favorite}
+              label={
+                activeMeta?.isStarred
+                  ? "Remove favorite"
+                  : "Add to favorites"
+              }
+              onClick={() => {
+                const next = !activeMeta?.isStarred;
+                updateNoteMeta(activeCtxNote.id, { isStarred: next });
+                toast.success(
+                  next ? "Added to favorites" : "Removed from favorites",
+                );
+                closeMenu();
+              }}
+            />
+            <MenuItem
+              icon={Copy}
+              label="Duplicate"
+              onClick={() => {
+                void duplicateNote(activeCtxNote.id);
+                toast.success("Note duplicated");
+                closeMenu();
+              }}
+            />
+            <MenuItem
+              icon={Edit}
+              label="Rename"
+              onClick={() => {
+                setRenamingNote({
+                  id: activeCtxNote.id,
+                  value: activeCtxNote.title,
+                });
+                closeMenu();
+              }}
+            />
+            <MenuDivider />
+            <MenuItem
+              icon={Delete}
+              label="Delete note"
+              danger
+              onClick={() => {
+                void deleteNote(activeCtxNote.id);
+                toast.success("Note deleted");
+                closeMenu();
+              }}
+            />
+          </>
+        )}
+      </ContextMenuPortal>
+
+      {/* Inline Rename dialog */}
+      {renamingNote && (
+        <div
+          className="fixed inset-0 z-1000 flex items-center justify-center p-4 bg-black/20 backdrop-blur-[2px]"
+          onClick={() => setRenamingNote(null)}
+        >
+          <div
+            className="flex flex-col gap-4 w-full max-w-sm p-5 rounded-2xl bg-surface-1 border border-border-gray-1 card-shadow"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold text-text-primary">
+              Rename note
+            </h2>
+            <input
+              type="text"
+              autoFocus
+              value={renamingNote.value}
+              onChange={(e) =>
+                setRenamingNote((prev) =>
+                  prev ? { ...prev, value: e.target.value } : null,
+                )
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCommitRename();
+                if (e.key === "Escape") setRenamingNote(null);
+              }}
+              placeholder="Note title"
+              className="w-full h-10 px-3 rounded-xl bg-surface-0 border border-border-gray-1 text-sm text-text-primary outline-none focus:border-border-brand"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setRenamingNote(null)}
+              >
+                Cancel
+              </Button>
+              <Button variant="brand" size="sm" onClick={handleCommitRename}>
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

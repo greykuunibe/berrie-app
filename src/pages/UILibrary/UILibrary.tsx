@@ -13,6 +13,7 @@ import {
   Menu,
   MenuDivider,
   MenuItem,
+  ContextMenu,
   NumberButton,
   ProfileCard,
 } from "@components/primitives";
@@ -62,15 +63,19 @@ import {
   Bible,
   Check,
   ChevronRight,
+  Color,
   Commentary,
+  Copy,
   CrossRef,
   Delete,
   Download,
   Edit,
+  Favorite,
   Highlight,
   Mail,
   More,
   Notes,
+  OpenPanel,
   Profile,
   Resources,
   Search,
@@ -726,6 +731,54 @@ export function UILibrary() {
                         </>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* Interactive Right-Click ContextMenu on Feature Cards */}
+                <div className="flex flex-col items-center gap-3 w-full pt-4 border-t border-border-gray-1">
+                  <span className="text-xs text-text-muted">
+                    Right-click either FeatureCover below to test ContextMenu
+                  </span>
+                  <div className="flex flex-wrap items-end justify-center gap-6">
+                    <ContextMenu
+                      menu={(close) => (
+                        <>
+                          <MenuItem icon={Download} label="Export Markdown" onClick={close} />
+                          <MenuItem icon={Color} label="Color" onClick={close} />
+                          <MenuItem icon={Favorite} label="Add to favorites" onClick={close} />
+                          <MenuItem icon={Copy} label="Duplicate" onClick={close} />
+                          <MenuItem icon={Edit} label="Rename" onClick={close} />
+                          <MenuDivider />
+                          <MenuItem icon={Delete} label="Delete note" danger onClick={close} />
+                        </>
+                      )}
+                    >
+                      <FeatureCover
+                        type="note"
+                        size="sm"
+                        title="The Good Shepherd"
+                        subtitle="Updated 2 days ago"
+                      />
+                    </ContextMenu>
+
+                    <ContextMenu
+                      menu={(close) => (
+                        <>
+                          <MenuItem icon={OpenPanel} label="Open book" onClick={close} />
+                          <MenuItem icon={Color} label="Color" onClick={close} />
+                          <MenuItem icon={Favorite} label="Add to favorites" onClick={close} />
+                          <MenuItem icon={AddNote} label="Create study note" onClick={close} />
+                          <MenuDivider />
+                          <MenuItem icon={Copy} label="Copy book title" onClick={close} />
+                        </>
+                      )}
+                    >
+                      <FeatureCover
+                        type="bible"
+                        size="sm"
+                        title="Genesis"
+                      />
+                    </ContextMenu>
                   </div>
                 </div>
               </ComponentShowcase>

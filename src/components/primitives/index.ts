@@ -11,6 +11,7 @@ export * from './bookShaderAccent';
 export * from './OTPInput';
 export * from './Menu';
 export * from './MenuItem';
+export * from './ContextMenu';
 export * from './ToggleGroup';
 export * from './EmptyState';
 export * from './ButtonTrigger';
