@@ -48,7 +48,7 @@ import {
   NOTE_COLOR_SWATCHES,
 } from "@/lib/note-templates";
 import { toast } from "@/lib/toast";
-import type { BlockAlign, BlockTint, Book, NoteBlock, NoteBlockType, Translation } from "@/types";
+import type { BlockAlign, BlockTint, NoteBlock, NoteBlockType, Translation } from "@/types";
 import { SLASH_COMMANDS, type BlockOption } from "./block-options";
 
 export interface NoteBlockEditorHandle {
@@ -1450,78 +1450,78 @@ export const NoteBlockEditor = forwardRef<
                     </button>
                   )}
 
-                  <textarea
-                    ref={(el) => {
-                      if (el) {
-                        inputRefs.current.set(block.id, el);
-                        autoResize(el);
-                      } else {
-                        inputRefs.current.delete(block.id);
+                  <div className="relative flex-1 min-w-0">
+                    {block.type === "text" && c.text === "@" && (
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none select-none absolute inset-0 overflow-hidden whitespace-nowrap truncate ${getTextAreaTypography(
+                          block.type,
+                        )}`}
+                      >
+                        <span className="invisible">@</span>
+                        <span className="ml-1 text-text-muted/45">
+                          Type a verse like @matthew:1:4 or @john 3:16 and press Enter
+                        </span>
+                      </div>
+                    )}
+                    <textarea
+                      ref={(el) => {
+                        if (el) {
+                          inputRefs.current.set(block.id, el);
+                          autoResize(el);
+                        } else {
+                          inputRefs.current.delete(block.id);
+                        }
+                      }}
+                      rows={1}
+                      value={typeof c.text === "string" ? c.text : ""}
+                      onFocus={() => onActiveBlockChange(block.id)}
+                      onSelect={(e) =>
+                        handleTextareaSelect(block.id, e.currentTarget)
                       }
-                    }}
-                    rows={1}
-                    value={typeof c.text === "string" ? c.text : ""}
-                    onFocus={() => onActiveBlockChange(block.id)}
-                    onSelect={(e) =>
-                      handleTextareaSelect(block.id, e.currentTarget)
-                    }
-                    onPaste={(e) => void handleTextPaste(e, block)}
-                    onChange={(e) =>
-                      handleTextChange(block, e.target.value, e.currentTarget)
-                    }
-                    onKeyDown={(e) => void handleTextKeyDown(e, block, idx)}
-                    placeholder={
-                      block.type === "h1" || block.type === "title"
-                        ? "Heading 1"
-                        : block.type === "subtitle"
-                          ? "Subtitle"
-                          : block.type === "h2"
-                            ? "Heading 2"
-                            : block.type === "h3"
-                              ? "Heading 3"
-                              : block.type === "caption"
-                                ? "Caption"
-                                : block.type === "bullet" ||
-                                    block.type === "numbered" ||
-                                    block.type === "todo"
-                                  ? "List item"
-                                  : isActive || sortedBlocks.length === 1
-                                    ? "Type '/' for commands or '@matthew:1:4' for a verse..."
-                                    : ""
-                    }
-                    className={`w-full bg-transparent outline-none resize-none overflow-hidden placeholder:text-text-muted/50 ${getTextAreaTypography(
-                      block.type,
-                    )} ${inlineClasses} ${
-                      block.type === "todo" && c.checked
-                        ? "line-through text-text-muted"
-                        : ""
-                    } ${
-                      block.type === "quote"
-                        ? "border-l-2 border-border-brand pl-3 italic"
-                        : ""
-                    } ${
-                      block.type === "code"
-                        ? "bg-surface-0 border border-border-gray-1 rounded-lg p-3"
-                        : ""
-                    }`}
-                  />
+                      onPaste={(e) => void handleTextPaste(e, block)}
+                      onChange={(e) =>
+                        handleTextChange(block, e.target.value, e.currentTarget)
+                      }
+                      onKeyDown={(e) => void handleTextKeyDown(e, block, idx)}
+                      placeholder={
+                        block.type === "h1" || block.type === "title"
+                          ? "Heading 1"
+                          : block.type === "subtitle"
+                            ? "Subtitle"
+                            : block.type === "h2"
+                              ? "Heading 2"
+                              : block.type === "h3"
+                                ? "Heading 3"
+                                : block.type === "caption"
+                                  ? "Caption"
+                                  : block.type === "bullet" ||
+                                      block.type === "numbered" ||
+                                      block.type === "todo"
+                                    ? "List item"
+                                    : isActive || sortedBlocks.length === 1
+                                      ? "Type '/' for commands or '@matthew:1:4' for a verse..."
+                                      : ""
+                      }
+                      className={`w-full bg-transparent outline-none resize-none overflow-hidden placeholder:text-text-muted/50 ${getTextAreaTypography(
+                        block.type,
+                      )} ${inlineClasses} ${
+                        block.type === "todo" && c.checked
+                          ? "line-through text-text-muted"
+                          : ""
+                      } ${
+                        block.type === "quote"
+                          ? "border-l-2 border-border-brand pl-3 italic"
+                          : ""
+                      } ${
+                        block.type === "code"
+                          ? "bg-surface-0 border border-border-gray-1 rounded-lg p-3"
+                          : ""
+                      }`}
+                    />
+                  </div>
                 </div>
               )}
-              {block.type === "text" &&
-                typeof c.text === "string" &&
-                c.text.trim().startsWith("@") &&
-                (isActive || resolvingVerseBlockId === block.id) && (
-                  <AtVerseInlineHint
-                    rawText={c.text}
-                    books={books}
-                    isResolving={resolvingVerseBlockId === block.id}
-                    onCommit={(raw) => {
-                      void commitAtVerseReference(block.id, raw, {
-                        insertNextLine: false,
-                      });
-                    }}
-                  />
-                )}
             </div>
           </div>
         );
@@ -1782,54 +1782,6 @@ export const NoteBlockEditor = forwardRef<
     </div>
   );
 });
-
-// ── Inline @reference Hint ────────────────────────────────────────────────────
-
-function AtVerseInlineHint({
-  rawText,
-  books,
-  isResolving,
-  onCommit,
-}: {
-  rawText: string;
-  books: Book[];
-  isResolving: boolean;
-  onCommit: (rawText: string) => void;
-}) {
-  const matched = parseAtVerseReference(rawText, books);
-
-  if (isResolving) {
-    return (
-      <div className="mt-1 px-1 text-xs text-text-muted">
-        Loading verse...
-      </div>
-    );
-  }
-
-  if (matched) {
-    return (
-      <button
-        type="button"
-        onMouseDown={(e) => {
-          e.preventDefault();
-          onCommit(rawText);
-        }}
-        className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-0 border border-border-gray-1 text-xs font-medium text-text-brand hover:border-border-brand transition-colors cursor-pointer"
-      >
-        <span>Insert {matched.reference}</span>
-        <span className="text-text-muted font-normal">
-          · Press Enter or Space
-        </span>
-      </button>
-    );
-  }
-
-  return (
-    <div className="mt-1 px-1 text-xs text-text-muted">
-      Type a verse like @matthew:1:4 or @john 3:16 and press Enter
-    </div>
-  );
-}
 
 // ── Nested Sub-Page Block (FeatureCover size="xs" + underlined title) ─────────
 
