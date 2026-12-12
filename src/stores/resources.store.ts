@@ -138,12 +138,14 @@ interface ResourcesStore {
   activeCommentaryVerseRanges: { from: number; to: number }[];
   /** Chapter ID that activeCommentaryVerseRanges belong to (prevents stale cross-chapter highlights/scrolls) */
   activeCommentaryChapterId: number | null;
-  /** Monotonic counter incremented ONLY when the user scrolls the commentary panel */
+  /** Monotonic counter incremented on user commentary scroll or verse-range click */
   commentaryScrollSeq: number;
+  /** Whether the latest commentary sync request came from scrolling or an explicit verse-pill click */
+  commentaryScrollSource: "scroll" | "click";
   setActiveCommentaryVerseRanges: (
     ranges: { from: number; to: number }[],
     chapterId?: number | null,
-    userInitiated?: boolean,
+    trigger?: "init" | "scroll" | "click",
   ) => void;
   compareTranslationId: number | null;
   setCompareTranslationId: (id: number | null) => void;
@@ -198,11 +200,13 @@ export const useResourcesStore = create<ResourcesStore>()(
       activeCommentaryVerseRanges: [],
       activeCommentaryChapterId: null,
       commentaryScrollSeq: 0,
-      setActiveCommentaryVerseRanges: (ranges, chapterId = null, userInitiated = false) =>
+      commentaryScrollSource: "scroll",
+      setActiveCommentaryVerseRanges: (ranges, chapterId = null, trigger = "init") =>
         set((s) => ({
           activeCommentaryVerseRanges: ranges,
           activeCommentaryChapterId: ranges.length > 0 ? chapterId : null,
-          commentaryScrollSeq: userInitiated ? s.commentaryScrollSeq + 1 : s.commentaryScrollSeq,
+          commentaryScrollSeq: trigger !== "init" ? s.commentaryScrollSeq + 1 : s.commentaryScrollSeq,
+          commentaryScrollSource: trigger === "click" ? "click" : "scroll",
         })),
       compareTranslationId: null,
       setCompareTranslationId: (id) => set({ compareTranslationId: id }),

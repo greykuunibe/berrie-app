@@ -483,11 +483,14 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     };
   }, [entriesChapterId, activeCommentaryId]);
 
-  // Track visible commentary entries and expose their verse ranges.
-  // Only mark updates as userInitiated when the user actually interacts with and scrolls
-  // the commentary pane, so loading a new chapter highlights its verses without hijacking Reader scroll.
+  // Track the single primary commentary entry crossing the reading focal line on scroll.
+  // On initial chapter load, highlights the first entry without hijacking Reader scroll;
+  // on user scroll, immediately syncs the Reader whenever the active entry changes.
+  const activeVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
+  const lastSyncedRangeKeyRef = useRef<string>("");
+
   useEffect(() => {
-    if (!entryRefs.current.size) return;
+    if (!commentaryEntries.length) return;
 
     const chapterIdForEntries = commentaryEntries[0]?.chapter_id ?? null;
     // Ignore stale entries from the previous chapter while the newly selected chapter is loading
@@ -496,26 +499,53 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     }
 
     const scrollRoot = contentWrapRef.current?.parentElement ?? null;
+    lastSyncedRangeKeyRef.current = "";
 
-    const computeVisibleRanges = () => {
+    const findFocalRange = (): { from: number; to: number } | null => {
       const rootBounds = scrollRoot?.getBoundingClientRect();
       const viewportTop = scrollRoot && rootBounds
         ? rootBounds.top + scrollRoot.clientTop
         : 0;
-      const viewportBottom = scrollRoot
-        ? viewportTop + scrollRoot.clientHeight
-        : window.innerHeight;
-      const visible: { from: number; to: number }[] = [];
+      const viewportHeight = scrollRoot ? scrollRoot.clientHeight : window.innerHeight;
+      const focalY = viewportTop + Math.min(110, viewportHeight * 0.22);
+
+      let chosen: { from: number; to: number } | null = null;
+      let fallback: { from: number; to: number } | null = null;
+      let bestAboveDist = Infinity;
+
       entryRefs.current.forEach((el, idx) => {
         const entry = commentaryEntries[idx];
         if (!entry || entry.from_verse == null) return;
+        const range = { from: entry.from_verse, to: entry.to_verse ?? entry.from_verse };
+        if (!fallback) fallback = range;
+
         const rect = el.getBoundingClientRect();
-        if (rect.top < viewportBottom && rect.bottom > viewportTop) {
-          visible.push({ from: entry.from_verse, to: entry.to_verse ?? entry.from_verse });
+        // Prefer the section currently spanning the focal reading line
+        if (rect.top <= focalY && rect.bottom > focalY) {
+          chosen = range;
+          return;
+        }
+        // Otherwise track the closest section whose top is at or just below the focal line
+        const dist = Math.abs(rect.top - focalY);
+        if (!chosen && rect.bottom > viewportTop && dist < bestAboveDist) {
+          bestAboveDist = dist;
+          fallback = range;
         }
       });
-      return visible;
+
+      return chosen ?? fallback;
     };
+
+    const syncRange = (trigger: "init" | "scroll") => {
+      const range = findFocalRange();
+      const key = range ? `${range.from}:${range.to}` : "";
+      if (trigger === "scroll" && key === lastSyncedRangeKeyRef.current) return;
+      lastSyncedRangeKeyRef.current = key;
+      setVerseRanges(range ? [range] : [], chapterIdForEntries, trigger);
+    };
+
+    // Initial highlight for the newly loaded chapter (does NOT scroll Reader)
+    const initRaf = requestAnimationFrame(() => syncRange("init"));
 
     const markUserInteraction = () => {
       if (!resettingScrollRef.current) {
@@ -523,29 +553,42 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
       }
     };
 
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (resettingScrollRef.current) return;
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        if (resettingScrollRef.current) return;
+        syncRange(userScrolledRef.current ? "scroll" : "init");
+      });
+    };
+
     scrollRoot?.addEventListener("wheel", markUserInteraction, { passive: true });
     scrollRoot?.addEventListener("touchstart", markUserInteraction, { passive: true });
     scrollRoot?.addEventListener("pointerdown", markUserInteraction, { passive: true });
     scrollRoot?.addEventListener("keydown", markUserInteraction, { passive: true });
+    scrollRoot?.addEventListener("scroll", onScroll, { passive: true });
 
-    const observer = new IntersectionObserver(
-      () => {
-        const visible = computeVisibleRanges();
-        setVerseRanges(visible, chapterIdForEntries, userScrolledRef.current);
-      },
-      { root: scrollRoot, threshold: 0 },
-    );
-
-    entryRefs.current.forEach((el) => observer.observe(el));
     return () => {
-      observer.disconnect();
+      cancelAnimationFrame(initRaf);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       scrollRoot?.removeEventListener("wheel", markUserInteraction);
       scrollRoot?.removeEventListener("touchstart", markUserInteraction);
       scrollRoot?.removeEventListener("pointerdown", markUserInteraction);
       scrollRoot?.removeEventListener("keydown", markUserInteraction);
-      setVerseRanges([], null, false);
+      scrollRoot?.removeEventListener("scroll", onScroll);
+      setVerseRanges([], null, "init");
     };
   }, [commentaryEntries, activeChapterId, setVerseRanges]);
+
+  function handleVersePillClick(fromVerse: number, toVerse: number | null, chapterId: number | null) {
+    const resolvedChapterId = chapterId ?? activeChapterId;
+    if (resolvedChapterId == null) return;
+    const range = { from: fromVerse, to: toVerse ?? fromVerse };
+    lastSyncedRangeKeyRef.current = `${range.from}:${range.to}`;
+    setVerseRanges([range], resolvedChapterId, "click");
+  }
 
   const [popover, setPopover] = useState<{
     refText: string; text: string | null; loading: boolean; top: number; left: number;
@@ -683,35 +726,53 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
         </div>
       )}
 
-      {preparedEntries.map(({ entry, verseLabel, html }, idx) => (
-        <section
-          key={entry.id}
-          ref={(el) => {
-            if (el) entryRefs.current.set(idx, el);
-            else entryRefs.current.delete(idx);
-          }}
-        >
-          {verseLabel && (
-            <p className="text-sm bg-surface-2 w-fit px-3 py-1 rounded-full font-medium text-text-muted mb-3">
-              {verseLabel}
-            </p>
-          )}
-          <div
-            className="commentary-content text-base font-medium text-text-primary leading-8
-              [&_p]:mb-5 [&_p:last-child]:mb-0
-              [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
-              [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2
-              [&_h3]:text-base [&_h3]:font-medium [&_h3]:mb-1
-              [&_strong]:font-semibold [&_b]:font-semibold
-              [&_em]:italic [&_i]:italic
-              [&_blockquote]:border-l-2 [&_blockquote]:border-border-gray-1 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-muted [&_blockquote]:my-2
-              [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-2
-              [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-2
-              [&_li]:leading-7"
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        </section>
-      ))}
+      {preparedEntries.map(({ entry, verseLabel, html }, idx) => {
+        const entryFrom = entry.from_verse;
+        const entryTo = entry.to_verse ?? entry.from_verse;
+        const isSynced =
+          entryFrom != null &&
+          activeVerseRanges.some((r) => r.from === entryFrom && r.to === entryTo);
+
+        return (
+          <section
+            key={entry.id}
+            ref={(el) => {
+              if (el) entryRefs.current.set(idx, el);
+              else entryRefs.current.delete(idx);
+            }}
+          >
+            {verseLabel && entryFrom != null && (
+              <button
+                type="button"
+                title={`Scroll Reader to ${verseLabel}`}
+                onClick={() => handleVersePillClick(entryFrom, entry.to_verse, entry.chapter_id)}
+                className={[
+                  "inline-flex items-center gap-1.5 text-sm w-fit px-3 py-1 rounded-full font-medium mb-3 border transition-colors cursor-pointer",
+                  isSynced
+                    ? "bg-brand/10 text-text-brand border-brand/25 hover:bg-brand/15"
+                    : "bg-surface-2 text-text-muted border-transparent hover:bg-surface-3 hover:text-text-primary",
+                ].join(" ")}
+              >
+                {verseLabel}
+              </button>
+            )}
+            <div
+              className="commentary-content text-base font-medium text-text-primary leading-8
+                [&_p]:mb-5 [&_p:last-child]:mb-0
+                [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mb-3
+                [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2
+                [&_h3]:text-base [&_h3]:font-medium [&_h3]:mb-1
+                [&_strong]:font-semibold [&_b]:font-semibold
+                [&_em]:italic [&_i]:italic
+                [&_blockquote]:border-l-2 [&_blockquote]:border-border-gray-1 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-muted [&_blockquote]:my-2
+                [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-2
+                [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-2
+                [&_li]:leading-7"
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          </section>
+        );
+      })}
     </div>
   );
 }
