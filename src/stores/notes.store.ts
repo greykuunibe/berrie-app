@@ -1,193 +1,758 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { supabase } from "@/lib/supabase";
-import type { Note, NoteBlock, NoteBlockType } from "@/types";
 import {
+  DEFAULT_NOTE_META,
+  type Note,
+  type NoteBlock,
+  type NoteBlockType,
+  type NoteFolder,
+  type NoteMeta,
+} from "@/types";
+import {
+  getActiveSessionUserId,
   fetchNotes,
   fetchNoteBlocks,
   createNote as createNoteService,
   updateNote as updateNoteService,
   deleteNote as deleteNoteService,
+  permanentlyDeleteNote as permanentlyDeleteNoteService,
   createBlock as createBlockService,
   updateBlock as updateBlockService,
   deleteBlock as deleteBlockService,
   reorderBlocks as reorderBlocksService,
 } from "@/lib/notes.service";
+import {
+  NOTE_TEMPLATES,
+  formatDailyTitle,
+  todayIsoDate,
+  FOLDER_COLORS,
+} from "@/lib/note-templates";
+
+function makeUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+// Debounced cloud sync queue for block content edits so keystrokes are instant locally
+const pendingBlockSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleCloudBlockUpdate(
+  id: string,
+  updates: Partial<Pick<NoteBlock, "content" | "position" | "type">>,
+) {
+  const existing = pendingBlockSyncTimers.get(id);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    pendingBlockSyncTimers.delete(id);
+    void (async () => {
+      const uid = await getActiveSessionUserId();
+      if (!uid) return;
+      try {
+        await updateBlockService(id, updates);
+      } catch {
+        // Non-fatal: local workspace remains authoritative offline or in guest mode
+      }
+    })();
+  }, 450);
+  pendingBlockSyncTimers.set(id, timer);
+}
+
+const pendingNoteTitleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleCloudNoteTitle(id: string, title: string) {
+  const existing = pendingNoteTitleTimers.get(id);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    pendingNoteTitleTimers.delete(id);
+    void (async () => {
+      const uid = await getActiveSessionUserId();
+      if (!uid) return;
+      try {
+        await updateNoteService(id, { title });
+      } catch {
+        // Non-fatal
+      }
+    })();
+  }, 450);
+  pendingNoteTitleTimers.set(id, timer);
+}
 
 interface NotesStore {
   // State
   notes: Note[];
   currentNote: Note | null;
   blocks: NoteBlock[];
+  blocksByNote: Record<string, NoteBlock[]>;
+  metaByNote: Record<string, NoteMeta>;
+  folders: NoteFolder[];
   isLoadingNotes: boolean;
   isLoadingBlocks: boolean;
   error: string | null;
 
+  // Derived helpers
+  getMeta: (noteId: string) => NoteMeta;
+  getNoteBlocks: (noteId: string) => NoteBlock[];
+
   // Actions
   loadNotes: () => Promise<void>;
   loadBlocks: (noteId: string) => Promise<void>;
-  createNote: (title?: string) => Promise<Note | null>;
+  createNote: (
+    title?: string,
+    opts?: {
+      templateId?: string;
+      folderId?: string | null;
+      parentNoteId?: string | null;
+      isDailyNote?: boolean;
+      dailyDate?: string;
+      initialBlocks?: Array<{ type: NoteBlockType; content: Record<string, unknown> }>;
+      meta?: Partial<NoteMeta>;
+    },
+  ) => Promise<Note | null>;
+  openOrCreateDailyNote: (dateStr?: string) => Promise<Note | null>;
+  duplicateNote: (id: string) => Promise<Note | null>;
   updateNote: (id: string, updates: Partial<Pick<Note, "title">>) => Promise<void>;
+  updateNoteMeta: (id: string, updates: Partial<NoteMeta>) => void;
   deleteNote: (id: string) => Promise<void>;
-  selectNote: (note: Note) => void;
+  restoreNote: (id: string) => Promise<void>;
+  permanentlyDeleteNote: (id: string) => Promise<void>;
+  emptyTrash: () => Promise<void>;
+  selectNote: (note: Note | null) => void;
+
+  // Folder actions
+  createFolder: (name: string, color?: string) => NoteFolder;
+  renameFolder: (id: string, name: string) => void;
+  recolorFolder: (id: string, color: string) => void;
+  deleteFolder: (id: string) => void;
+
+  // Block actions
   createBlock: (block: {
     note_id: string;
     type: NoteBlockType;
     content: Record<string, unknown>;
     position: number;
   }) => Promise<NoteBlock | null>;
+  insertBlockAfter: (
+    noteId: string,
+    afterBlockId: string | null,
+    type: NoteBlockType,
+    content?: Record<string, unknown>,
+  ) => Promise<NoteBlock | null>;
   updateBlock: (
     id: string,
     updates: Partial<Pick<NoteBlock, "content" | "position" | "type">>,
   ) => Promise<void>;
   deleteBlock: (id: string) => Promise<void>;
   reorderBlocks: (blocks: Array<{ id: string; position: number }>) => Promise<void>;
+  moveBlock: (noteId: string, fromIndex: number, toIndex: number) => Promise<void>;
+
   reset: () => void;
   clearError: () => void;
 }
 
 let blocksReqSeq = 0;
 
-export const useNotesStore = create<NotesStore>((set, get) => ({
-  notes: [],
-  currentNote: null,
-  blocks: [],
-  isLoadingNotes: false,
-  isLoadingBlocks: false,
-  error: null,
-
-  reset: () => {
-    blocksReqSeq++;
-    set({
+export const useNotesStore = create<NotesStore>()(
+  persist(
+    (set, get) => ({
       notes: [],
       currentNote: null,
       blocks: [],
+      blocksByNote: {},
+      metaByNote: {},
+      folders: [
+        { id: "folder-sermons", name: "Sermon Notes", color: "#1e74dd", created_at: new Date().toISOString() },
+        { id: "folder-studies", name: "Bible Studies", color: "#16a34a", created_at: new Date().toISOString() },
+      ],
       isLoadingNotes: false,
       isLoadingBlocks: false,
       error: null,
-    });
-  },
 
-  loadNotes: async () => {
-    if (get().isLoadingNotes) return;
-    set({ isLoadingNotes: true, error: null });
-    try {
-      const notes = await fetchNotes();
-      set({ notes, isLoadingNotes: false });
-    } catch (err) {
-      set({ error: (err as Error).message, isLoadingNotes: false });
-    }
-  },
+      getMeta: (noteId: string) => ({
+        ...DEFAULT_NOTE_META,
+        ...(get().metaByNote[noteId] ?? {}),
+      }),
 
-  loadBlocks: async (noteId: string) => {
-    const reqId = ++blocksReqSeq;
-    set({ isLoadingBlocks: true, error: null });
-    try {
-      const blocks = await fetchNoteBlocks(noteId);
-      if (reqId !== blocksReqSeq) return;
-      set({ blocks, isLoadingBlocks: false });
-    } catch (err) {
-      if (reqId !== blocksReqSeq) return;
-      set({ error: (err as Error).message, isLoadingBlocks: false });
-    }
-  },
+      getNoteBlocks: (noteId: string) => get().blocksByNote[noteId] ?? [],
 
-  createNote: async (title = "Untitled") => {
-    try {
-      const note = await createNoteService(title);
-      set((state) => ({ notes: [note, ...state.notes] }));
-      return note;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return null;
-    }
-  },
+      reset: () => {
+        blocksReqSeq++;
+        pendingBlockSyncTimers.forEach((t) => clearTimeout(t));
+        pendingBlockSyncTimers.clear();
+        pendingNoteTitleTimers.forEach((t) => clearTimeout(t));
+        pendingNoteTitleTimers.clear();
+        set({
+          currentNote: null,
+          blocks: [],
+          isLoadingNotes: false,
+          isLoadingBlocks: false,
+          error: null,
+        });
+      },
 
-  updateNote: async (id, updates) => {
-    try {
-      const updated = await updateNoteService(id, updates);
-      set((state) => ({
-        notes: state.notes.map((n) => (n.id === id ? updated : n)),
-        currentNote: state.currentNote?.id === id ? updated : state.currentNote,
-      }));
-    } catch (err) {
-      set({ error: (err as Error).message });
-    }
-  },
+      loadNotes: async () => {
+        if (get().isLoadingNotes) return;
+        const uid = await getActiveSessionUserId();
+        if (!uid) {
+          // Guest / offline mode — local persisted workspace is already hydrated
+          return;
+        }
+        set({ isLoadingNotes: true, error: null });
+        try {
+          const remote = await fetchNotes();
+          set((state) => {
+            // Merge remote notes with any unsynced local-only notes
+            const byId = new Map<string, Note>();
+            for (const n of state.notes) byId.set(n.id, n);
+            for (const n of remote) byId.set(n.id, n);
+            const merged = [...byId.values()].sort(
+              (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+            );
+            return { notes: merged, isLoadingNotes: false };
+          });
+        } catch {
+          // Stay usable with local notes if cloud is unreachable
+          set({ isLoadingNotes: false });
+        }
+      },
 
-  deleteNote: async (id) => {
-    try {
-      await deleteNoteService(id);
-      set((state) => ({
-        notes: state.notes.filter((n) => n.id !== id),
-        currentNote: state.currentNote?.id === id ? null : state.currentNote,
-        blocks: state.currentNote?.id === id ? [] : state.blocks,
-      }));
-    } catch (err) {
-      set({ error: (err as Error).message });
-    }
-  },
+      loadBlocks: async (noteId: string) => {
+        const reqId = ++blocksReqSeq;
+        const localBlocks = get().blocksByNote[noteId];
+        if (localBlocks && localBlocks.length > 0) {
+          set({ blocks: localBlocks, isLoadingBlocks: false, error: null });
+        }
 
-  selectNote: (note) => {
-    blocksReqSeq++;
-    set({ currentNote: note, blocks: [] });
-  },
+        const uid = await getActiveSessionUserId();
+        if (!uid) {
+          if (!localBlocks) {
+            set({ blocks: [], isLoadingBlocks: false });
+          }
+          return;
+        }
 
-  createBlock: async (block) => {
-    try {
-      const newBlock = await createBlockService(block);
-      set((state) => ({
-        blocks: [...state.blocks, newBlock].sort((a, b) => a.position - b.position),
-      }));
-      return newBlock;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return null;
-    }
-  },
+        if (!localBlocks) set({ isLoadingBlocks: true, error: null });
+        try {
+          const remoteBlocks = await fetchNoteBlocks(noteId);
+          if (reqId !== blocksReqSeq) return;
+          if (remoteBlocks.length > 0 || !localBlocks) {
+            set((state) => ({
+              blocks: remoteBlocks,
+              blocksByNote: { ...state.blocksByNote, [noteId]: remoteBlocks },
+              isLoadingBlocks: false,
+            }));
+          } else {
+            set({ isLoadingBlocks: false });
+          }
+        } catch {
+          if (reqId !== blocksReqSeq) return;
+          set({ isLoadingBlocks: false });
+        }
+      },
 
-  updateBlock: async (id, updates) => {
-    try {
-      const updated = await updateBlockService(id, updates);
-      set((state) => ({
-        blocks: state.blocks.map((b) => (b.id === id ? updated : b)),
-      }));
-    } catch (err) {
-      set({ error: (err as Error).message });
-    }
-  },
+      createNote: async (title, opts) => {
+        const template = opts?.templateId
+          ? NOTE_TEMPLATES.find((t) => t.id === opts.templateId)
+          : undefined;
+        const finalTitle = title ?? template?.defaultTitle ?? "Untitled";
+        const now = new Date().toISOString();
+        const noteId = makeUuid();
+        const uid = (await getActiveSessionUserId()) ?? "local";
 
-  deleteBlock: async (id) => {
-    try {
-      await deleteBlockService(id);
-      set((state) => ({ blocks: state.blocks.filter((b) => b.id !== id) }));
-    } catch (err) {
-      set({ error: (err as Error).message });
-    }
-  },
+        const note: Note = {
+          id: noteId,
+          user_id: uid,
+          title: finalTitle,
+          is_deleted: false,
+          created_at: now,
+          updated_at: now,
+        };
 
-  reorderBlocks: async (updates) => {
-    const previous = get().blocks;
-    const posById = new Map(updates.map((item) => [item.id, item.position]));
+        const seedBlocksSpec = opts?.initialBlocks ?? template?.blocks ?? [
+          { type: "text" as NoteBlockType, content: { text: "" } },
+        ];
 
-    // Optimistically apply new positions and sort in O(N log N)
-    const ordered = previous
-      .map((blk) => {
-        const nextPos = posById.get(blk.id);
-        return nextPos !== undefined ? { ...blk, position: nextPos } : blk;
-      })
-      .sort((a, b) => a.position - b.position);
+        const initialBlocks: NoteBlock[] = seedBlocksSpec.map((b, idx) => ({
+          id: makeUuid(),
+          note_id: noteId,
+          type: b.type,
+          content: { ...b.content },
+          position: idx,
+          created_at: now,
+          updated_at: now,
+        }));
 
-    set({ blocks: ordered, error: null });
-    try {
-      await reorderBlocksService(updates);
-    } catch (err) {
-      // Roll back optimistic reorder on persistence failure
-      set({ blocks: previous, error: (err as Error).message });
-    }
-  },
+        const meta: NoteMeta = {
+          ...DEFAULT_NOTE_META,
+          icon: template?.icon ?? null,
+          cover: template?.cover ?? null,
+          tags: template?.tags ? [...template.tags] : [],
+          folderId: opts?.folderId ?? null,
+          parentNoteId: opts?.parentNoteId ?? null,
+          isDailyNote: opts?.isDailyNote ?? false,
+          dailyDate: opts?.dailyDate,
+          ...(opts?.meta ?? {}),
+        };
 
-  clearError: () => set({ error: null }),
-}));
+        set((state) => ({
+          notes: [note, ...state.notes],
+          blocksByNote: { ...state.blocksByNote, [noteId]: initialBlocks },
+          metaByNote: { ...state.metaByNote, [noteId]: meta },
+          currentNote: note,
+          blocks: initialBlocks,
+        }));
+
+        if (uid !== "local") {
+          void (async () => {
+            try {
+              await createNoteService(finalTitle, noteId);
+              for (const b of initialBlocks) {
+                await createBlockService({
+                  id: b.id,
+                  note_id: b.note_id,
+                  type: b.type,
+                  content: b.content,
+                  position: b.position,
+                });
+              }
+            } catch {
+              // Local note remains intact even if cloud insert fails
+            }
+          })();
+        }
+
+        return note;
+      },
+
+      openOrCreateDailyNote: async (dateStr = todayIsoDate()) => {
+        const { notes, metaByNote, selectNote, loadBlocks, createNote } = get();
+        const existing = notes.find(
+          (n) => !n.is_deleted && metaByNote[n.id]?.isDailyNote && metaByNote[n.id]?.dailyDate === dateStr,
+        );
+        if (existing) {
+          selectNote(existing);
+          await loadBlocks(existing.id);
+          return existing;
+        }
+        return createNote(formatDailyTitle(dateStr), {
+          templateId: "devotional",
+          isDailyNote: true,
+          dailyDate: dateStr,
+          meta: { icon: "📅", cover: "sky", tags: ["daily"] },
+        });
+      },
+
+      duplicateNote: async (id) => {
+        const state = get();
+        const orig = state.notes.find((n) => n.id === id);
+        if (!orig) return null;
+        const origMeta = state.getMeta(id);
+        const origBlocks = state.blocksByNote[id] ?? [];
+        return state.createNote(`${orig.title} (Copy)`, {
+          folderId: origMeta.folderId,
+          parentNoteId: origMeta.parentNoteId ?? null,
+          meta: {
+            ...origMeta,
+            isDailyNote: false,
+            dailyDate: undefined,
+            isStarred: false,
+          },
+          initialBlocks:
+            origBlocks.length > 0
+              ? origBlocks.map((b) => ({ type: b.type, content: { ...b.content } }))
+              : [{ type: "text", content: { text: "" } }],
+        });
+      },
+
+      updateNote: async (id, updates) => {
+        const now = new Date().toISOString();
+        set((state) => ({
+          notes: state.notes.map((n) =>
+            n.id === id ? { ...n, ...updates, updated_at: now } : n,
+          ),
+          currentNote:
+            state.currentNote?.id === id
+              ? { ...state.currentNote, ...updates, updated_at: now }
+              : state.currentNote,
+        }));
+        if (updates.title !== undefined) {
+          scheduleCloudNoteTitle(id, updates.title);
+        }
+      },
+
+      updateNoteMeta: (id, updates) => {
+        const now = new Date().toISOString();
+        set((state) => ({
+          metaByNote: {
+            ...state.metaByNote,
+            [id]: {
+              ...DEFAULT_NOTE_META,
+              ...(state.metaByNote[id] ?? {}),
+              ...updates,
+            },
+          },
+          notes: state.notes.map((n) => (n.id === id ? { ...n, updated_at: now } : n)),
+        }));
+      },
+
+      deleteNote: async (id) => {
+        const now = new Date().toISOString();
+        set((state) => ({
+          notes: state.notes.map((n) =>
+            n.id === id ? { ...n, is_deleted: true, updated_at: now } : n,
+          ),
+          currentNote: state.currentNote?.id === id ? null : state.currentNote,
+          blocks: state.currentNote?.id === id ? [] : state.blocks,
+        }));
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void deleteNoteService(id).catch(() => {});
+        }
+      },
+
+      restoreNote: async (id) => {
+        const now = new Date().toISOString();
+        set((state) => ({
+          notes: state.notes.map((n) =>
+            n.id === id ? { ...n, is_deleted: false, updated_at: now } : n,
+          ),
+        }));
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void updateNoteService(id, { is_deleted: false }).catch(() => {});
+        }
+      },
+
+      permanentlyDeleteNote: async (id) => {
+        set((state) => {
+          const nextBlocksByNote = { ...state.blocksByNote };
+          delete nextBlocksByNote[id];
+          const nextMetaByNote = { ...state.metaByNote };
+          delete nextMetaByNote[id];
+          return {
+            notes: state.notes.filter((n) => n.id !== id),
+            blocksByNote: nextBlocksByNote,
+            metaByNote: nextMetaByNote,
+            currentNote: state.currentNote?.id === id ? null : state.currentNote,
+            blocks: state.currentNote?.id === id ? [] : state.blocks,
+          };
+        });
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void permanentlyDeleteNoteService(id).catch(() => {});
+        }
+      },
+
+      emptyTrash: async () => {
+        const trashed = get().notes.filter((n) => n.is_deleted);
+        for (const n of trashed) {
+          await get().permanentlyDeleteNote(n.id);
+        }
+      },
+
+      selectNote: (note) => {
+        blocksReqSeq++;
+        if (!note) {
+          set({ currentNote: null, blocks: [] });
+          return;
+        }
+        const cached = get().blocksByNote[note.id] ?? [];
+        set({ currentNote: note, blocks: cached });
+      },
+
+      createFolder: (name, color) => {
+        const trimmed = name.trim() || "New Folder";
+        const folders = get().folders;
+        const folder: NoteFolder = {
+          id: `folder-${makeUuid()}`,
+          name: trimmed,
+          color: color ?? FOLDER_COLORS[folders.length % FOLDER_COLORS.length],
+          created_at: new Date().toISOString(),
+        };
+        set({ folders: [...folders, folder] });
+        return folder;
+      },
+
+      renameFolder: (id, name) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        set((state) => ({
+          folders: state.folders.map((f) => (f.id === id ? { ...f, name: trimmed } : f)),
+        }));
+      },
+
+      recolorFolder: (id, color) => {
+        set((state) => ({
+          folders: state.folders.map((f) => (f.id === id ? { ...f, color } : f)),
+        }));
+      },
+
+      deleteFolder: (id) => {
+        set((state) => {
+          const nextMeta = { ...state.metaByNote };
+          for (const [noteId, meta] of Object.entries(nextMeta)) {
+            if (meta.folderId === id) {
+              nextMeta[noteId] = { ...meta, folderId: null };
+            }
+          }
+          return {
+            folders: state.folders.filter((f) => f.id !== id),
+            metaByNote: nextMeta,
+          };
+        });
+      },
+
+      createBlock: async (block) => {
+        const now = new Date().toISOString();
+        const newBlock: NoteBlock = {
+          id: makeUuid(),
+          note_id: block.note_id,
+          type: block.type,
+          content: block.content,
+          position: block.position,
+          created_at: now,
+          updated_at: now,
+        };
+
+        set((state) => {
+          const existing = state.blocksByNote[block.note_id] ?? [];
+          const nextList = [...existing, newBlock].sort((a, b) => a.position - b.position);
+          return {
+            blocksByNote: { ...state.blocksByNote, [block.note_id]: nextList },
+            blocks: state.currentNote?.id === block.note_id ? nextList : state.blocks,
+            notes: state.notes.map((n) =>
+              n.id === block.note_id ? { ...n, updated_at: now } : n,
+            ),
+          };
+        });
+
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void createBlockService({
+            id: newBlock.id,
+            note_id: newBlock.note_id,
+            type: newBlock.type,
+            content: newBlock.content,
+            position: newBlock.position,
+          }).catch(() => {});
+        }
+
+        return newBlock;
+      },
+
+      insertBlockAfter: async (noteId, afterBlockId, type, content = { text: "" }) => {
+        const now = new Date().toISOString();
+        const currentList = [...(get().blocksByNote[noteId] ?? [])].sort(
+          (a, b) => a.position - b.position,
+        );
+        const idx =
+          afterBlockId == null
+            ? currentList.length - 1
+            : currentList.findIndex((b) => b.id === afterBlockId);
+        const insertIndex = idx >= 0 ? idx + 1 : currentList.length;
+
+        const newBlock: NoteBlock = {
+          id: makeUuid(),
+          note_id: noteId,
+          type,
+          content,
+          position: insertIndex,
+          created_at: now,
+          updated_at: now,
+        };
+
+        const nextList = [
+          ...currentList.slice(0, insertIndex),
+          newBlock,
+          ...currentList.slice(insertIndex),
+        ].map((b, i) => ({ ...b, position: i }));
+
+        set((state) => ({
+          blocksByNote: { ...state.blocksByNote, [noteId]: nextList },
+          blocks: state.currentNote?.id === noteId ? nextList : state.blocks,
+          notes: state.notes.map((n) => (n.id === noteId ? { ...n, updated_at: now } : n)),
+        }));
+
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void (async () => {
+            try {
+              await createBlockService({
+                id: newBlock.id,
+                note_id: newBlock.note_id,
+                type: newBlock.type,
+                content: newBlock.content,
+                position: newBlock.position,
+              });
+              const shifted = nextList
+                .slice(insertIndex + 1)
+                .map((b) => ({ id: b.id, position: b.position }));
+              if (shifted.length > 0) await reorderBlocksService(shifted);
+            } catch {
+              // Non-fatal
+            }
+          })();
+        }
+
+        return newBlock;
+      },
+
+      updateBlock: async (id, updates) => {
+        const now = new Date().toISOString();
+        let targetNoteId: string | null = null;
+        let mergedBlock: NoteBlock | null = null;
+
+        set((state) => {
+          const nextBlocksByNote = { ...state.blocksByNote };
+          for (const [noteId, list] of Object.entries(nextBlocksByNote)) {
+            const idx = list.findIndex((b) => b.id === id);
+            if (idx >= 0) {
+              targetNoteId = noteId;
+              const prev = list[idx];
+              mergedBlock = {
+                ...prev,
+                ...updates,
+                content: updates.content ?? prev.content,
+                updated_at: now,
+              };
+              const nextList = [...list];
+              nextList[idx] = mergedBlock;
+              nextBlocksByNote[noteId] = nextList;
+              break;
+            }
+          }
+
+          return {
+            blocksByNote: nextBlocksByNote,
+            blocks:
+              targetNoteId && state.currentNote?.id === targetNoteId
+                ? nextBlocksByNote[targetNoteId]
+                : state.blocks,
+            notes: targetNoteId
+              ? state.notes.map((n) =>
+                  n.id === targetNoteId ? { ...n, updated_at: now } : n,
+                )
+              : state.notes,
+          };
+        });
+
+        if (mergedBlock) {
+          const blk = mergedBlock as NoteBlock;
+          scheduleCloudBlockUpdate(id, {
+            type: blk.type,
+            content: blk.content,
+            position: blk.position,
+          });
+        }
+      },
+
+      deleteBlock: async (id) => {
+        const now = new Date().toISOString();
+        set((state) => {
+          const nextBlocksByNote = { ...state.blocksByNote };
+          let targetNoteId: string | null = null;
+          for (const [noteId, list] of Object.entries(nextBlocksByNote)) {
+            if (list.some((b) => b.id === id)) {
+              targetNoteId = noteId;
+              nextBlocksByNote[noteId] = list
+                .filter((b) => b.id !== id)
+                .map((b, i) => ({ ...b, position: i }));
+              break;
+            }
+          }
+          return {
+            blocksByNote: nextBlocksByNote,
+            blocks:
+              targetNoteId && state.currentNote?.id === targetNoteId
+                ? nextBlocksByNote[targetNoteId]
+                : state.blocks,
+            notes: targetNoteId
+              ? state.notes.map((n) =>
+                  n.id === targetNoteId ? { ...n, updated_at: now } : n,
+                )
+              : state.notes,
+          };
+        });
+
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void deleteBlockService(id).catch(() => {});
+        }
+      },
+
+      reorderBlocks: async (updates) => {
+        const currentNote = get().currentNote;
+        if (!currentNote) return;
+        const noteId = currentNote.id;
+        const previous = get().blocksByNote[noteId] ?? get().blocks;
+        const posById = new Map(updates.map((item) => [item.id, item.position]));
+
+        const ordered = previous
+          .map((blk) => {
+            const nextPos = posById.get(blk.id);
+            return nextPos !== undefined ? { ...blk, position: nextPos } : blk;
+          })
+          .sort((a, b) => a.position - b.position);
+
+        set((state) => ({
+          blocks: ordered,
+          blocksByNote: { ...state.blocksByNote, [noteId]: ordered },
+          error: null,
+        }));
+
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void reorderBlocksService(updates).catch(() => {});
+        }
+      },
+
+      moveBlock: async (noteId, fromIndex, toIndex) => {
+        const list = [...(get().blocksByNote[noteId] ?? [])].sort(
+          (a, b) => a.position - b.position,
+        );
+        if (
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= list.length ||
+          toIndex >= list.length ||
+          fromIndex === toIndex
+        ) {
+          return;
+        }
+        const [moved] = list.splice(fromIndex, 1);
+        list.splice(toIndex, 0, moved);
+        const normalized = list.map((b, idx) => ({ ...b, position: idx }));
+        set((state) => ({
+          blocksByNote: { ...state.blocksByNote, [noteId]: normalized },
+          blocks: state.currentNote?.id === noteId ? normalized : state.blocks,
+        }));
+        const uid = await getActiveSessionUserId();
+        if (uid) {
+          void reorderBlocksService(
+            normalized.map((b) => ({ id: b.id, position: b.position })),
+          ).catch(() => {});
+        }
+      },
+
+      clearError: () => set({ error: null }),
+    }),
+    {
+      name: "berrie-notes-workspace-v1",
+      partialize: (state) => ({
+        notes: state.notes,
+        blocksByNote: state.blocksByNote,
+        metaByNote: state.metaByNote,
+        folders: state.folders,
+      }),
+    },
+  ),
+);
 
 supabase.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_OUT") {

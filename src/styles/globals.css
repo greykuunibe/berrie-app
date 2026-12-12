@@ -11,38 +11,38 @@
 /* DESIGN SYSTEM */
 
 @theme {
-  /* BRAND */
-  --color-brand: #ebb16e;
+  /* BRAND (Craft / Berrie Sky Blue — WCAG AA verified) */
+  --color-brand: #1e74dd;
 
-  /* SURFACE */
-  --color-surface-0: #262322;
-  --color-surface-1: #34312f;
-  --color-surface-2: #403c3a;
-  --color-surface-3: #4b4644;
+  /* SURFACE (Craft light paper hierarchy) */
+  --color-surface-0: #f5f5f4;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #eeeeec;
+  --color-surface-3: #e3e2df;
 
   /* TEXT */
-  --color-text-primary: #efedeb;
-  --color-text-muted: #bdb7b2;
-  --color-text-inverted: #1c1816;
-  --color-text-brand: #ebb16e;
+  --color-text-primary: #1a1a1a;
+  --color-text-muted: #636360;
+  --color-text-inverted: #ffffff;
+  --color-text-brand: #1a68cc;
 
   /* BORDERS */
-  --color-border-gray-0: #34312f;
-  --color-border-gray-1: #494442;
-  --color-border-gray-2: #5c5653;
-  --color-border-brand: #f1c48d;
+  --color-border-gray-0: #f0efed;
+  --color-border-gray-1: #e6e5e2;
+  --color-border-gray-2: #d6d4d0;
+  --color-border-brand: #3b8ef5;
 
   /* SEMANTIC STATUS */
-  --color-danger: #f7958f;
-  --color-danger-surface: #472c2a;
-  --color-success: #7fd19a;
-  --color-warning: #ebb955;
+  --color-danger: #c82333;
+  --color-danger-surface: #fef2f2;
+  --color-success: #15803d;
+  --color-warning: #b45309;
 
-  /* READER HIGHLIGHTS */
-  --color-highlight-search-bg: #6b4d1b;
-  --color-highlight-search-border: #ebb16e;
-  --color-highlight-commentary: #4a3d2b;
-  --color-selection-bg: #63462a;
+  /* READER HIGHLIGHTS (calibrated for dark ink on white paper) */
+  --color-highlight-search-bg: #fef08a;
+  --color-highlight-search-border: #eab308;
+  --color-highlight-commentary: #fef9c3;
+  --color-selection-bg: #dbeafe;
 
   /* FONTS */
   --font-dm-sans: "DM Sans", sans-serif;
@@ -68,8 +68,8 @@
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.035);
+  border: 1px solid rgba(0, 0, 0, 0.07);
   border-radius: 5px;
   padding: 0px 7px;
   white-space: nowrap;
@@ -116,7 +116,7 @@
   font-style: italic;
   font-size: 0.88em;
   color: var(--color-text-muted);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(0, 0, 0, 0.03);
   border-radius: 4px;
   padding: 6px 10px;
   display: block;
@@ -137,9 +137,9 @@
 /* Quoted verse text alongside a detected scripture reference */
 .commentary-content .c-verse-quote {
   padding: 0.75rem 1rem;
-  border-left: 3px solid rgba(235, 177, 110, 0.7);
+  border-left: 3px solid rgba(30, 116, 221, 0.5);
   border-radius: 0 8px 8px 0;
-  background: rgba(235, 177, 110, 0.1);
+  background: rgba(30, 116, 221, 0.06);
   color: var(--color-text-primary);
   font-family: Georgia, 'Times New Roman', serif;
   font-style: italic;
@@ -196,7 +196,7 @@
 }
 
 .window-titlebar__controls .control-button-close:hover {
-  background-color: #c4352f;
+  background-color: #c82333;
   color: #ffffff;
 }
 
@@ -206,7 +206,7 @@ body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  color-scheme: dark;
+  color-scheme: light;
   background-color: var(--color-surface-0);
   color: var(--color-text-primary);
 }
@@ -261,21 +261,21 @@ body {
 
 .element-box-shadow {
   box-shadow:
-    0px 2px 6px rgba(12, 9, 8, 0.34),
-    0px 1px 2px rgba(12, 9, 8, 0.22);
+    0px 1px 2px rgba(0, 0, 0, 0.04),
+    0px 2px 6px rgba(0, 0, 0, 0.03);
   transition: box-shadow 0.2s ease;
 }
 .card-shadow {
   box-shadow:
-    0px 4px 12px rgba(12, 9, 8, 0.3),
-    0px 1px 3px rgba(12, 9, 8, 0.2);
+    0px 4px 20px rgba(0, 0, 0, 0.06),
+    0px 1px 3px rgba(0, 0, 0, 0.04);
   transition: box-shadow 0.2s ease;
 }
 
 .element-box-shadow:hover {
   box-shadow:
-    0px 4px 10px rgba(12, 9, 8, 0.44),
-    0px 1px 3px rgba(12, 9, 8, 0.28);
+    0px 2px 6px rgba(0, 0, 0, 0.06),
+    0px 1px 2px rgba(0, 0, 0, 0.04);
   transition: box-shadow 0.2s ease;
 }
 
@@ -284,7 +284,7 @@ body {
 }
 
 .brand-gradient {
-  background: linear-gradient(169.59deg, #ebb26f 7.33%, #d59247 92.24%);
+  background: linear-gradient(169.59deg, #1e74dd 7.33%, #1662c4 92.24%);
 }
 
 @layer base {

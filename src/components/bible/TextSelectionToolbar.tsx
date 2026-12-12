@@ -6,7 +6,7 @@ import { toast } from "@/lib/toast";
 import { HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_ORDER, type HighlightColor } from "./highlight";
 
 const CLEAR_SWATCH = {
-  bg: "linear-gradient(135deg, var(--color-surface-0) 44%, var(--color-text-muted) 44%, var(--color-text-muted) 56%, var(--color-surface-0) 56%)",
+  bg: "linear-gradient(135deg, var(--color-surface-1) 45%, var(--color-border-gray-2) 45%, var(--color-border-gray-2) 55%, var(--color-surface-1) 55%)",
   border: "var(--color-border-gray-2)",
 };
 
