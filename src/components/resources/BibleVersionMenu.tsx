@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ResourceCard } from "@components/primitives";
 
 export interface BibleVersionItem {
@@ -10,12 +11,13 @@ export interface BibleVersionItem {
 
 export interface BibleVersionMenuProps {
   versions?: BibleVersionItem[];
-  selectedId?: string | number;
+  selectedId?: string | number | null;
   onSelect?: (id: string | number) => void;
   onDownload?: (id: string | number) => void;
   onRemove?: (id: string | number) => void;
   onMoreInfo?: (id: string | number) => void;
   onDelete?: (id: string | number) => void;
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -37,12 +39,13 @@ export function BibleVersionMenu({
   onRemove,
   onMoreInfo,
   onDelete,
+  footer,
   className,
 }: BibleVersionMenuProps) {
   return (
     <div
       className={[
-        "flex flex-col gap-1 w-87.5 max-w-full p-2 rounded-xl",
+        "flex flex-col gap-1 w-87.5 max-w-full p-1.5 rounded-xl",
         "bg-surface-1 border border-border-gray-1 element-box-shadow",
         className,
       ]
@@ -64,6 +67,7 @@ export function BibleVersionMenu({
           onDelete={() => onDelete?.(v.id)}
         />
       ))}
+      {footer}
     </div>
   );
 }

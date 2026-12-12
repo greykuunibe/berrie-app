@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import DOMPurify from "dompurify";
-import { ButtonTrigger, ResourceCard, EmptyState, Loading, ToggleGroup } from "@components/primitives";
+import { ButtonTrigger, ResourceCard, EmptyState, Loading, ToggleGroup, VerseCard } from "@components/primitives";
+import { BibleVersionMenu } from "@components/resources";
 import { SelectionContainer } from "./SelectionContainer";
 import { ChapterBlock } from "./ChapterBlock";
 import { Icon } from "@components/primitives/Icons";
@@ -336,20 +337,20 @@ function VerseRefPopover({
   refText: string; text: string | null; loading: boolean;
   top: number; left: number;
 }) {
+  const activeTranslation = useBibleStore((s) => s.activeTranslation);
+
   return createPortal(
     <div
       data-verse-popover="true"
-      className="fixed z-2000 bg-surface-0 border border-border-gray-1 element-box-shadow rounded-xl p-4 w-80 max-w-[90vw]"
+      className="fixed z-2000 w-80 max-w-[90vw]"
       style={{ top, left, transform: "translate(-50%, calc(-100% - 8px))" }}
     >
-      <p className="text-xs font-semibold text-text-brand mb-2">{refText}</p>
-      {loading ? (
-        <p className="text-xs text-text-muted">Loading…</p>
-      ) : text ? (
-        <p className="text-sm text-text-primary leading-relaxed">{text}</p>
-      ) : (
-        <p className="text-xs text-text-muted">Verse not found</p>
-      )}
+      <VerseCard
+        fullWidth
+        reference={refText}
+        translation={activeTranslation?.abbreviation ?? "KJV"}
+        text={loading ? "Loading…" : (text ?? "Verse not found")}
+      />
     </div>,
     document.body,
   );
@@ -739,26 +740,30 @@ function TranslationSelectorMenu({
     <>
       <div className="fixed inset-0 z-1000" onClick={onClose} />
       <motion.div
-        className="fixed z-1001 flex flex-col gap-1 p-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl w-80 max-h-80 overflow-y-auto scrollbar-none"
+        className="fixed z-1001"
         initial={{ opacity: 0, scale: 0.96, y: -4 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: -4, transition: { duration: 0.1, ease: [0.16, 1, 0.3, 1] } }}
         transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
         style={{ top: pos.top, right: pos.right }}
       >
-        {translations.map((t) => (
-          <ResourceCard
-            key={t.id}
-            abbr={t.abbreviation}
-            title={t.title}
-            subtitle={t.license ?? undefined}
-            isSelected={t.id === selectedId}
-            isLocal={localTranslationIds.includes(t.id)}
-            onSelect={() => { onSelect(t.id); onClose(); }}
-            onDownload={() => downloadTranslation(t.id)}
-            onRemove={() => removeTranslation(t.id)}
-          />
-        ))}
+        <BibleVersionMenu
+          versions={translations.map((t) => ({
+            id: t.id,
+            abbr: t.abbreviation,
+            title: t.title,
+            subtitle: t.license ?? undefined,
+            isLocal: localTranslationIds.includes(t.id),
+          }))}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            onSelect(Number(id));
+            onClose();
+          }}
+          onDownload={(id) => downloadTranslation(Number(id))}
+          onRemove={(id) => removeTranslation(Number(id))}
+          className="w-80 p-1 max-h-80 overflow-y-auto scrollbar-none"
+        />
       </motion.div>
     </>,
     document.body,

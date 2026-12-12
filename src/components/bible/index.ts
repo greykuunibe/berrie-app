@@ -8,7 +8,6 @@ export * from "./ChapterPanelActions";
 export * from "./TranslationMenu";
 export * from "./SelectionContainer";
 export * from "./ReaderLeftPanel";
-export * from "./ReaderRightPanel";
 export * from "./AddNoteBadge";
 export * from "@components/primitives/VerseCard";
 export * from "./TextSelectionPillToolbar";

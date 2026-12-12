@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import {
   FeatureCover,
   Icon,
@@ -10,8 +10,9 @@ import {
   ChevronRight,
   Download,
   More,
+  Upload,
 } from "@Icons";
-import { SLASH_COMMANDS } from "./block-options";
+import { SLASH_COMMANDS, type BlockOption } from "./block-options";
 import { getBlockTintStyle } from "@/lib/note-templates";
 import type { BlockTint } from "@/types";
 
@@ -156,16 +157,36 @@ export function ListItemBlock({
 export interface PageBlockProps {
   title: string;
   subtitle?: string;
-  onClick?: () => void;
+  /** `inline` renders the compact underlined sub-page link used inside the note editor; `card` renders a full-width card. */
+  variant?: "card" | "inline";
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
   className?: string;
 }
 
 export function PageBlock({
   title,
   subtitle = "Sub-page",
+  variant = "card",
   onClick,
   className,
 }: PageBlockProps) {
+  if (variant === "inline") {
+    return (
+      <div className={["py-1.5 px-1", className].filter(Boolean).join(" ")}>
+        <button
+          type="button"
+          onClick={onClick}
+          className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-[7px] hover:bg-surface-2 transition-colors cursor-pointer"
+        >
+          <FeatureCover type="note" size="xs" title="" />
+          <span className="text-sm font-medium leading-[18px] text-text-primary underline underline-offset-2">
+            {title}
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -192,54 +213,101 @@ export function PageBlock({
   );
 }
 
-// ── 7. FileBlock (Figma: File attachment card) ───────────────────────────────
+// ── 7. FileBlock (Figma: 400×50 File attachment card) ────────────────────────
 
 export interface FileBlockProps {
-  fileName: string;
+  fileName?: string;
   fileSize?: string;
   fileType?: string;
   onDownload?: () => void;
+  onReplace?: () => void;
+  onPickFile?: () => void;
   className?: string;
 }
 
 export function FileBlock({
   fileName,
   fileSize = "240 KB",
-  fileType = "PDF",
+  fileType = "FILE",
   onDownload,
+  onReplace,
+  onPickFile,
   className,
 }: FileBlockProps) {
-  return (
-    <div
-      className={[
-        "flex items-center justify-between gap-3 w-full px-3.5 py-2.5 rounded-xl",
-        "bg-surface-1 border border-border-gray-1 element-box-shadow",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-surface-0 border border-border-gray-1 shrink-0">
+  if (!fileName) {
+    return (
+      <div className={["py-1 px-1", className].filter(Boolean).join(" ")}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPickFile?.();
+          }}
+          className="w-[400px] max-w-full h-[50px] bg-surface-0 border border-dashed border-border-gray-2 rounded-lg px-3 flex items-center gap-2.5 text-sm text-text-muted hover:text-text-primary hover:border-border-brand transition-colors cursor-pointer"
+        >
           <Icon icon={Attachment} size={16} color="muted" />
+          <span>Click to attach a file</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={["py-1.5 px-1", className].filter(Boolean).join(" ")}>
+      <div className="group/file w-[400px] max-w-full h-[50px] bg-surface-0 border border-border-gray-0 rounded-lg p-1 flex items-center gap-2.5">
+        <div className="w-[42px] h-[42px] shrink-0 bg-surface-1 border border-border-gray-1 element-box-shadow rounded flex items-center justify-center">
+          <span className="text-[11px] font-medium uppercase tracking-tight text-text-muted">
+            {fileType}
+          </span>
         </div>
-        <div className="flex flex-col min-w-0">
-          <span className="text-sm font-medium text-text-primary truncate">
+
+        <div className="flex flex-col justify-center min-w-0 flex-1">
+          <span className="text-sm font-normal leading-[18px] text-text-primary truncate">
             {fileName}
           </span>
-          <span className="text-xs text-text-muted">
-            {fileType} · {fileSize}
+          <span className="text-xs font-normal leading-4 text-text-muted">
+            {fileSize}
           </span>
         </div>
+
+        <div
+          className={[
+            "flex items-center gap-1 pr-1 transition-opacity",
+            onReplace ? "opacity-0 group-hover/file:opacity-100" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {onDownload && (
+            <button
+              type="button"
+              title="Download file"
+              aria-label={`Download ${fileName}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDownload();
+              }}
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+            >
+              <Icon icon={Download} size={15} color="muted" />
+            </button>
+          )}
+          {onReplace && (
+            <button
+              type="button"
+              title="Replace file"
+              aria-label={`Replace ${fileName}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onReplace();
+              }}
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+            >
+              <Icon icon={Upload} size={15} color="muted" />
+            </button>
+          )}
+        </div>
       </div>
-      <button
-        type="button"
-        onClick={onDownload}
-        aria-label={`Download ${fileName}`}
-        className="flex items-center justify-center w-8 h-8 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
-      >
-        <Icon icon={Download} size={16} color="muted" />
-      </button>
     </div>
   );
 }
@@ -259,10 +327,100 @@ export function DividerBlock({ className }: { className?: string }) {
 export interface TableBlockProps {
   headers?: string[];
   rows: string[][];
+  editable?: boolean;
+  onChangeRows?: (rows: string[][]) => void;
   className?: string;
 }
 
-export function TableBlock({ headers, rows, className }: TableBlockProps) {
+export function TableBlock({
+  headers,
+  rows,
+  editable = false,
+  onChangeRows,
+  className,
+}: TableBlockProps) {
+  if (editable && onChangeRows) {
+    const safeRows: string[][] =
+      rows.length > 0
+        ? rows
+        : [
+            ["", "", ""],
+            ["", "", ""],
+          ];
+    const colCount = safeRows[0]?.length ?? 3;
+
+    const updateCell = (rIdx: number, cIdx: number, val: string) => {
+      const next = safeRows.map((row, ri) =>
+        ri === rIdx ? row.map((cell, ci) => (ci === cIdx ? val : cell)) : row,
+      );
+      onChangeRows(next);
+    };
+
+    const addRow = () => {
+      onChangeRows([...safeRows, Array.from({ length: colCount }, () => "")]);
+    };
+
+    const addCol = () => {
+      onChangeRows(safeRows.map((row) => [...row, ""]));
+    };
+
+    return (
+      <div
+        className={["py-2 px-1 group/table flex flex-col gap-1.5", className]
+          .filter(Boolean)
+          .join(" ")}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-full overflow-x-auto border border-border-gray-1 rounded-md bg-surface-1">
+          <table className="w-full border-collapse">
+            <tbody>
+              {safeRows.map((row, rIdx) => (
+                <tr
+                  key={rIdx}
+                  className={rIdx === 0 ? "bg-surface-0/60" : "bg-surface-1"}
+                >
+                  {row.map((cell, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className="h-[35px] border-b border-r border-border-gray-1 last:border-r-0 p-0"
+                    >
+                      <input
+                        type="text"
+                        value={cell}
+                        onChange={(e) => updateCell(rIdx, cIdx, e.target.value)}
+                        placeholder={rIdx === 0 ? `Column ${cIdx + 1}` : ""}
+                        className={`w-full h-full px-2.5 bg-transparent outline-none text-sm text-text-primary placeholder:text-text-muted/40 ${
+                          rIdx === 0 ? "font-medium" : "font-normal"
+                        }`}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center gap-2 opacity-0 group-hover/table:opacity-100 focus-within:opacity-100 transition-opacity">
+          <button
+            type="button"
+            onClick={addRow}
+            className="text-xs text-text-muted hover:text-text-primary px-2 py-0.5 rounded hover:bg-surface-2 cursor-pointer"
+          >
+            + Row
+          </button>
+          <button
+            type="button"
+            onClick={addCol}
+            className="text-xs text-text-muted hover:text-text-primary px-2 py-0.5 rounded hover:bg-surface-2 cursor-pointer"
+          >
+            + Column
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={[
@@ -312,28 +470,52 @@ export function TableBlock({ headers, rows, className }: TableBlockProps) {
 // ── 10. SlashMenu (Figma: Block insertion slash menu) ────────────────────────
 
 export interface SlashMenuProps {
+  commands?: BlockOption[];
   activeIndex?: number;
-  onSelect?: (type: string, index: number) => void;
+  onHoverIndex?: (index: number) => void;
+  onSelect?: (type: string, index: number, cmd: BlockOption) => void;
+  /** When true, prevents focus loss on mouseDown and triggers selection on mouseDown (for live text editors). */
+  selectOnMouseDown?: boolean;
+  emptyLabel?: string;
   className?: string;
 }
 
 export function SlashMenu({
+  commands = SLASH_COMMANDS,
   activeIndex = 0,
+  onHoverIndex,
   onSelect,
+  selectOnMouseDown = false,
+  emptyLabel = "No matching blocks",
   className,
 }: SlashMenuProps) {
   return (
     <Menu className={className}>
-      {SLASH_COMMANDS.map((cmd, idx) => (
-        <MenuItem
-          key={cmd.type}
-          icon={cmd.icon}
-          label={cmd.label}
-          variant={idx === activeIndex ? "hovered" : "ghost"}
-          rightIcon={More}
-          onClick={() => onSelect?.(cmd.type, idx)}
-        />
-      ))}
+      {commands.length === 0 ? (
+        <div className="px-1 py-1.5 text-xs text-text-muted">{emptyLabel}</div>
+      ) : (
+        commands.map((cmd, idx) => (
+          <MenuItem
+            key={`${cmd.type}-${cmd.label}`}
+            icon={cmd.icon}
+            label={cmd.label}
+            variant={idx === activeIndex ? "hovered" : "ghost"}
+            rightIcon={More}
+            onMouseEnter={onHoverIndex ? () => onHoverIndex(idx) : undefined}
+            onMouseDown={
+              selectOnMouseDown
+                ? (e) => {
+                    e.preventDefault();
+                    onSelect?.(cmd.type, idx, cmd);
+                  }
+                : undefined
+            }
+            onClick={
+              selectOnMouseDown ? undefined : () => onSelect?.(cmd.type, idx, cmd)
+            }
+          />
+        ))
+      )}
     </Menu>
   );
 }

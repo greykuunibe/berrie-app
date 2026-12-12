@@ -128,8 +128,19 @@ export function BibleSelectToolbar({
 
 // ── 2. NoteSelectToolbar (Figma: TextSelectionToolbar / NoteSelect) ──────────
 
+export interface NoteToolbarSwatch {
+  id: string;
+  label: string;
+  bg: string;
+  border: string;
+}
+
 export interface NoteSelectToolbarProps {
   activeColor?: HighlightColor | null;
+  /** Optional custom swatch palette (e.g. NOTE_COLOR_SWATCHES in Notes editor) */
+  swatches?: NoteToolbarSwatch[];
+  activeSwatchId?: string | null;
+  onSelectSwatch?: (id: string | null) => void;
   bold?: boolean;
   underline?: boolean;
   italic?: boolean;
@@ -143,6 +154,9 @@ export interface NoteSelectToolbarProps {
 
 export function NoteSelectToolbar({
   activeColor,
+  swatches,
+  activeSwatchId,
+  onSelectSwatch,
   bold,
   underline,
   italic,
@@ -155,7 +169,41 @@ export function NoteSelectToolbar({
 }: NoteSelectToolbarProps) {
   return (
     <div className="inline-flex items-center h-10 px-1.5 gap-1 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow">
-      <ColorSwatches activeColor={activeColor} onSelect={onHighlight} />
+      {swatches ? (
+        <div className="flex items-center gap-1.5 px-1">
+          <button
+            type="button"
+            title="Clear highlight"
+            aria-label="Clear highlight"
+            onClick={() => onSelectSwatch?.(null)}
+            className="w-5.5 h-5.5 rounded-full cursor-pointer shrink-0 transition-transform hover:scale-110"
+            style={{
+              background: CLEAR_BG,
+              border: "1px solid var(--color-border-gray-2)",
+              outline: !activeSwatchId ? "2px solid var(--color-border-brand)" : undefined,
+              outlineOffset: !activeSwatchId ? 1 : undefined,
+            }}
+          />
+          {swatches.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              title={s.label}
+              aria-label={s.label}
+              onClick={() => onSelectSwatch?.(s.id)}
+              className="w-5.5 h-5.5 rounded-full cursor-pointer shrink-0 transition-transform hover:scale-110"
+              style={{
+                background: s.bg,
+                border: `1px solid ${s.border}`,
+                outline: activeSwatchId === s.id ? "2px solid var(--color-border-brand)" : undefined,
+                outlineOffset: activeSwatchId === s.id ? 1 : undefined,
+              }}
+            />
+          ))}
+        </div>
+      ) : (
+        <ColorSwatches activeColor={activeColor} onSelect={onHighlight} />
+      )}
       <div className="w-px h-5 bg-border-gray-1 mx-0.5" />
       <Button
         variant="ghost"

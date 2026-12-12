@@ -10,7 +10,6 @@ import {
 import { createPortal } from "react-dom";
 import {
   Button,
-  FeatureCover,
   Icon,
   Menu,
   MenuDivider,
@@ -18,20 +17,17 @@ import {
   VerseCard,
 } from "@components/primitives";
 import {
-  Attachment,
-  Bold,
+  NoteSelectToolbar,
+  type NoteToolbarSwatch,
+} from "@components/bible/TextSelectionPillToolbar";
+import {
   Check,
   ChevronRight,
   Copy,
   Delete,
-  Download,
   DragHandle,
   Edit,
-  Italic,
   More,
-  Share,
-  Underline,
-  Upload,
 } from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
@@ -50,6 +46,13 @@ import {
 import { toast } from "@/lib/toast";
 import type { BlockAlign, BlockTint, NoteBlock, NoteBlockType, Translation } from "@/types";
 import { SLASH_COMMANDS, type BlockOption } from "./block-options";
+import {
+  DividerBlock,
+  FileBlock,
+  PageBlock,
+  SlashMenu,
+  TableBlock,
+} from "./NoteBlockPrimitives";
 
 export interface NoteBlockEditorHandle {
   focusFirst: () => void;
@@ -219,6 +222,16 @@ const TOOLBAR_SWATCH_IDS: Array<Exclude<BlockTint, "none">> = [
   "yellow",
   "purple",
 ];
+
+const TOOLBAR_SWATCHES: NoteToolbarSwatch[] = TOOLBAR_SWATCH_IDS.map((id) => {
+  const sw = NOTE_COLOR_SWATCHES.find((s) => s.id === id)!;
+  return {
+    id,
+    label: sw.label,
+    bg: sw.swatchBg,
+    border: sw.swatchBorder,
+  };
+});
 
 // ── Main NoteBlockEditor ──────────────────────────────────────────────────────
 
@@ -1304,9 +1317,7 @@ export const NoteBlockEditor = forwardRef<
             {/* ── Block content renderers ── */}
             <div className="flex-1 min-w-0">
               {block.type === "divider" ? (
-                <div className="py-3 px-1">
-                  <hr className="border-t border-border-gray-1" />
-                </div>
+                <DividerBlock className="py-3 px-1" />
               ) : block.type === "bible_verse" ? (
                 <div
                   data-verse-translation-menu=""
@@ -1392,19 +1403,50 @@ export const NoteBlockEditor = forwardRef<
                   )}
                 </div>
               ) : block.type === "page" ? (
-                <SubPageBlockView
-                  block={block}
-                  notes={notes}
-                  onOpenSubPage={onOpenSubPage}
+                <PageBlock
+                  variant="inline"
+                  title={
+                    (typeof c.childNoteId === "string"
+                      ? notes.find((n) => n.id === c.childNoteId)?.title
+                      : undefined) ||
+                    (typeof c.title === "string" && c.title
+                      ? c.title
+                      : "Untitled Page")
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (typeof c.childNoteId === "string") {
+                      onOpenSubPage(c.childNoteId);
+                    }
+                  }}
                 />
               ) : block.type === "file" ? (
-                <FileAttachmentBlockView
-                  block={block}
+                <FileBlock
+                  fileName={typeof c.name === "string" ? c.name : ""}
+                  fileType={
+                    typeof c.ext === "string" && c.ext ? c.ext : "FILE"
+                  }
+                  fileSize={formatFileSize(
+                    typeof c.size === "number" ? c.size : 0,
+                  )}
                   onPickFile={() => triggerFilePicker("replace", block.id)}
+                  onReplace={() => triggerFilePicker("replace", block.id)}
+                  onDownload={
+                    typeof c.dataUrl === "string"
+                      ? () => {
+                          const a = document.createElement("a");
+                          a.href = c.dataUrl as string;
+                          a.download =
+                            typeof c.name === "string" ? c.name : "attachment";
+                          a.click();
+                        }
+                      : undefined
+                  }
                 />
               ) : block.type === "table" ? (
-                <TableBlockView
-                  block={block}
+                <TableBlock
+                  editable
+                  rows={Array.isArray(c.rows) ? (c.rows as string[][]) : []}
                   onChangeRows={(rows) =>
                     void updateBlock(block.id, { content: { ...c, rows } })
                   }
@@ -1562,135 +1604,67 @@ export const NoteBlockEditor = forwardRef<
         }}
       />
 
-      {/* ── Compact Slash Menu (exact Figma Note - Open - Slash Menu.png) ── */}
+      {/* ── Compact Slash Menu (reuses shared SlashMenu primitive) ── */}
       {slashMenu &&
         createPortal(
           <div
             data-slash-menu=""
-            className="fixed z-1000 w-[200px] max-h-[300px] p-3 flex flex-col gap-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-xl overflow-y-auto"
+            className="fixed z-1000"
             style={{ top: slashMenu.top, left: slashMenu.left }}
           >
-            {filteredSlashCommands.length === 0 ? (
-              <div className="px-1 py-1.5 text-xs text-text-muted">
-                No matching blocks
-              </div>
-            ) : (
-              filteredSlashCommands.map((cmd, idx) => {
-                const selected = idx === slashMenu.selectedIndex;
-                return (
-                  <button
-                    key={`${cmd.type}-${cmd.label}`}
-                    type="button"
-                    onMouseEnter={() =>
-                      setSlashMenu((m) => (m ? { ...m, selectedIndex: idx } : null))
-                    }
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      void applySlashCommand(slashMenu.blockId, cmd);
-                    }}
-                    className={`w-full h-[26px] px-1 rounded-[6px] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer shrink-0 ${
-                      selected ? "bg-surface-2" : "hover:bg-surface-2"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Icon icon={cmd.icon} size={15} color="muted" />
-                      <span className="text-sm font-normal leading-[18px] text-text-primary truncate">
-                        {cmd.label}
-                      </span>
-                    </span>
-                    <Icon
-                      icon={More}
-                      size={13}
-                      color="muted"
-                      className="shrink-0 opacity-60"
-                    />
-                  </button>
-                );
-              })
-            )}
+            <SlashMenu
+              commands={filteredSlashCommands}
+              activeIndex={slashMenu.selectedIndex}
+              onHoverIndex={(idx) =>
+                setSlashMenu((m) => (m ? { ...m, selectedIndex: idx } : null))
+              }
+              selectOnMouseDown
+              onSelect={(_type, _idx, cmd) => {
+                void applySlashCommand(slashMenu.blockId, cmd);
+              }}
+              className="max-h-[300px] overflow-y-auto"
+            />
           </div>,
           document.body,
         )}
 
-      {/* ── Floating Text Selection Toolbar (matches Note - Open - FontChange.png) ── */}
+      {/* ── Floating Text Selection Toolbar (reuses shared NoteSelectToolbar) ── */}
       {floatingToolbar &&
         activeToolbarBlock &&
         createPortal(
           <div
             data-note-selection-toolbar=""
             onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-1000 -translate-x-1/2 flex items-center gap-1 px-2 py-1 bg-surface-1 border border-border-gray-1 element-box-shadow rounded-full"
+            className="fixed z-1000 -translate-x-1/2"
             style={{ top: floatingToolbar.top, left: floatingToolbar.left }}
           >
-            {/* Clear highlight */}
-            <button
-              type="button"
-              title="Clear color"
-              onClick={() =>
-                void updateBlock(activeToolbarBlock.id, {
-                  content: { ...activeToolbarBlock.content, tint: "none" },
-                })
+            <NoteSelectToolbar
+              swatches={TOOLBAR_SWATCHES}
+              activeSwatchId={
+                typeof activeToolbarBlock.content?.tint === "string" &&
+                activeToolbarBlock.content.tint !== "none"
+                  ? activeToolbarBlock.content.tint
+                  : null
               }
-              className="w-6 h-6 rounded-full border border-border-gray-2 flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
-              style={{
-                background:
-                  "linear-gradient(135deg, var(--color-surface-1) 46%, var(--color-border-gray-2) 46%, var(--color-border-gray-2) 54%, var(--color-surface-1) 54%)",
+              onSelectSwatch={(id) => {
+                const current = activeToolbarBlock.content?.tint;
+                const nextTint: BlockTint =
+                  !id || current === id ? "none" : (id as BlockTint);
+                void updateBlock(activeToolbarBlock.id, {
+                  content: { ...activeToolbarBlock.content, tint: nextTint },
+                });
               }}
-            />
-
-            {/* Quick highlight swatches */}
-            {TOOLBAR_SWATCH_IDS.map((swatchId) => {
-              const sw = NOTE_COLOR_SWATCHES.find((s) => s.id === swatchId)!;
-              const isSelected = activeToolbarBlock.content?.tint === swatchId;
-              return (
-                <button
-                  key={swatchId}
-                  type="button"
-                  title={sw.label}
-                  onClick={() =>
-                    void updateBlock(activeToolbarBlock.id, {
-                      content: {
-                        ...activeToolbarBlock.content,
-                        tint: isSelected ? "none" : swatchId,
-                      },
-                    })
-                  }
-                  className="w-6 h-6 rounded-full transition-transform hover:scale-105 cursor-pointer"
-                  style={{
-                    backgroundColor: sw.swatchBg,
-                    border: `1px solid ${sw.swatchBorder}`,
-                    outline: isSelected
-                      ? "2px solid var(--color-border-brand)"
-                      : undefined,
-                    outlineOffset: isSelected ? 1 : undefined,
-                  }}
-                />
-              );
-            })}
-
-            <span className="w-px h-4 bg-border-gray-1 mx-0.5" />
-
-            {/* Copy */}
-            <button
-              type="button"
-              title="Copy selection"
-              onClick={() => {
+              bold={Boolean(activeToolbarBlock.content?.bold)}
+              underline={Boolean(activeToolbarBlock.content?.underline)}
+              italic={Boolean(activeToolbarBlock.content?.italic)}
+              onCopy={() => {
                 navigator.clipboard
                   .writeText(floatingToolbar.selectedText)
                   .then(() => toast.success("Copied"))
                   .catch(() => toast.error("Failed to copy"));
                 setFloatingToolbar(null);
               }}
-              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-surface-2 cursor-pointer"
-            >
-              <Icon icon={Copy} size={14} color="muted" />
-            </button>
-
-            {/* Bold */}
-            <button
-              type="button"
-              title="Bold"
-              onClick={() =>
+              onToggleBold={() =>
                 void updateBlock(activeToolbarBlock.id, {
                   content: {
                     ...activeToolbarBlock.content,
@@ -1698,24 +1672,7 @@ export const NoteBlockEditor = forwardRef<
                   },
                 })
               }
-              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-                activeToolbarBlock.content?.bold
-                  ? "bg-surface-2"
-                  : "hover:bg-surface-2"
-              }`}
-            >
-              <Icon
-                icon={Bold}
-                size={14}
-                color={activeToolbarBlock.content?.bold ? "primary" : "muted"}
-              />
-            </button>
-
-            {/* Underline */}
-            <button
-              type="button"
-              title="Underline"
-              onClick={() =>
+              onToggleUnderline={() =>
                 void updateBlock(activeToolbarBlock.id, {
                   content: {
                     ...activeToolbarBlock.content,
@@ -1723,24 +1680,7 @@ export const NoteBlockEditor = forwardRef<
                   },
                 })
               }
-              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-                activeToolbarBlock.content?.underline
-                  ? "bg-surface-2"
-                  : "hover:bg-surface-2"
-              }`}
-            >
-              <Icon
-                icon={Underline}
-                size={14}
-                color={activeToolbarBlock.content?.underline ? "primary" : "muted"}
-              />
-            </button>
-
-            {/* Italic */}
-            <button
-              type="button"
-              title="Italic"
-              onClick={() =>
+              onToggleItalic={() =>
                 void updateBlock(activeToolbarBlock.id, {
                   content: {
                     ...activeToolbarBlock.content,
@@ -1748,257 +1688,20 @@ export const NoteBlockEditor = forwardRef<
                   },
                 })
               }
-              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-                activeToolbarBlock.content?.italic
-                  ? "bg-surface-2"
-                  : "hover:bg-surface-2"
-              }`}
-            >
-              <Icon
-                icon={Italic}
-                size={14}
-                color={activeToolbarBlock.content?.italic ? "primary" : "muted"}
-              />
-            </button>
-
-            {/* Share */}
-            <button
-              type="button"
-              onClick={() => {
+              onShare={() => {
                 navigator.clipboard
                   .writeText(floatingToolbar.selectedText)
                   .then(() => toast.success("Copied quote to share"))
                   .catch(() => toast.error("Failed to copy"));
                 setFloatingToolbar(null);
               }}
-              className="h-7 px-2.5 rounded-full flex items-center gap-1 text-xs font-medium text-text-primary hover:bg-surface-2 cursor-pointer"
-            >
-              <Icon icon={Share} size={13} color="muted" />
-              Share
-            </button>
+            />
           </div>,
           document.body,
         )}
     </div>
   );
 });
-
-// ── Nested Sub-Page Block (FeatureCover size="xs" + underlined title) ─────────
-
-function SubPageBlockView({
-  block,
-  notes,
-  onOpenSubPage,
-}: {
-  block: NoteBlock;
-  notes: Array<{ id: string; title: string }>;
-  onOpenSubPage: (childNoteId: string) => void;
-}) {
-  const c = block.content ?? {};
-  const childId = typeof c.childNoteId === "string" ? c.childNoteId : null;
-  const linkedNote = childId ? notes.find((n) => n.id === childId) : null;
-  const title =
-    linkedNote?.title ||
-    (typeof c.title === "string" && c.title ? c.title : "Untitled Page");
-
-  return (
-    <div className="py-1.5 px-1">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (childId) onOpenSubPage(childId);
-        }}
-        className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-[7px] hover:bg-surface-2 transition-colors cursor-pointer"
-      >
-        <FeatureCover type="note" size="xs" title="" />
-        <span className="text-sm font-medium leading-[18px] text-text-primary underline underline-offset-2">
-          {title}
-        </span>
-      </button>
-    </div>
-  );
-}
-
-// ── File Attachment Block (Exact Figma 400×50 Card) ───────────────────────────
-
-function FileAttachmentBlockView({
-  block,
-  onPickFile,
-}: {
-  block: NoteBlock;
-  onPickFile: () => void;
-}) {
-  const c = block.content ?? {};
-  const name = typeof c.name === "string" ? c.name : "";
-  const ext = typeof c.ext === "string" && c.ext ? c.ext : "FILE";
-  const size = typeof c.size === "number" ? c.size : 0;
-  const dataUrl = typeof c.dataUrl === "string" ? c.dataUrl : undefined;
-
-  if (!name) {
-    return (
-      <div className="py-1 px-1">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPickFile();
-          }}
-          className="w-[400px] max-w-full h-[50px] bg-surface-0 border border-dashed border-border-gray-2 rounded-lg px-3 flex items-center gap-2.5 text-sm text-text-muted hover:text-text-primary hover:border-border-brand transition-colors cursor-pointer"
-        >
-          <Icon icon={Attachment} size={16} color="muted" />
-          <span>Click to attach a file</span>
-        </button>
-      </div>
-    );
-  }
-
-  function handleDownload(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!dataUrl) {
-      toast.info("File preview only — re-attach to download");
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = name;
-    a.click();
-  }
-
-  return (
-    <div className="py-1.5 px-1">
-      <div className="group/file w-[400px] max-w-full h-[50px] bg-surface-0 border border-border-gray-0 rounded-lg p-1 flex items-center gap-2.5">
-        <div className="w-[42px] h-[42px] shrink-0 bg-surface-1 border border-border-gray-1 element-box-shadow rounded flex items-center justify-center">
-          <span className="text-[11px] font-medium uppercase tracking-tight text-text-muted">
-            {ext}
-          </span>
-        </div>
-
-        <div className="flex flex-col justify-center min-w-0 flex-1">
-          <span className="text-sm font-normal leading-[18px] text-text-primary truncate">
-            {name}
-          </span>
-          <span className="text-xs font-normal leading-4 text-text-muted">
-            {formatFileSize(size)}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 pr-1 opacity-0 group-hover/file:opacity-100 transition-opacity">
-          {dataUrl && (
-            <button
-              type="button"
-              title="Download file"
-              onClick={handleDownload}
-              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-surface-2 cursor-pointer"
-            >
-              <Icon icon={Download} size={15} color="muted" />
-            </button>
-          )}
-          <button
-            type="button"
-            title="Replace file"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPickFile();
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-surface-2 cursor-pointer"
-          >
-            <Icon icon={Upload} size={15} color="muted" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Table Block (Crisp Figma 35px cells) ──────────────────────────────────────
-
-function TableBlockView({
-  block,
-  onChangeRows,
-}: {
-  block: NoteBlock;
-  onChangeRows: (rows: string[][]) => void;
-}) {
-  const c = block.content ?? {};
-  const rows: string[][] = Array.isArray(c.rows) && c.rows.length > 0
-    ? (c.rows as string[][])
-    : [
-        ["", "", ""],
-        ["", "", ""],
-      ];
-
-  const colCount = rows[0]?.length ?? 3;
-
-  function updateCell(rIdx: number, cIdx: number, val: string) {
-    const next = rows.map((row, ri) =>
-      ri === rIdx ? row.map((cell, ci) => (ci === cIdx ? val : cell)) : row,
-    );
-    onChangeRows(next);
-  }
-
-  function addRow() {
-    onChangeRows([...rows, Array.from({ length: colCount }, () => "")]);
-  }
-
-  function addCol() {
-    onChangeRows(rows.map((row) => [...row, ""]));
-  }
-
-  return (
-    <div
-      className="py-2 px-1 group/table flex flex-col gap-1.5"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="w-full overflow-x-auto border border-border-gray-1 rounded-md bg-surface-1">
-        <table className="w-full border-collapse">
-          <tbody>
-            {rows.map((row, rIdx) => (
-              <tr
-                key={rIdx}
-                className={rIdx === 0 ? "bg-surface-0/60" : "bg-surface-1"}
-              >
-                {row.map((cell, cIdx) => (
-                  <td
-                    key={cIdx}
-                    className="h-[35px] border-b border-r border-border-gray-1 last:border-r-0 p-0"
-                  >
-                    <input
-                      type="text"
-                      value={cell}
-                      onChange={(e) => updateCell(rIdx, cIdx, e.target.value)}
-                      placeholder={rIdx === 0 ? `Column ${cIdx + 1}` : ""}
-                      className={`w-full h-full px-2.5 bg-transparent outline-none text-sm text-text-primary placeholder:text-text-muted/40 ${
-                        rIdx === 0 ? "font-medium" : "font-normal"
-                      }`}
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex items-center gap-2 opacity-0 group-hover/table:opacity-100 focus-within:opacity-100 transition-opacity">
-        <button
-          type="button"
-          onClick={addRow}
-          className="text-xs text-text-muted hover:text-text-primary px-2 py-0.5 rounded hover:bg-surface-2 cursor-pointer"
-        >
-          + Row
-        </button>
-        <button
-          type="button"
-          onClick={addCol}
-          className="text-xs text-text-muted hover:text-text-primary px-2 py-0.5 rounded hover:bg-surface-2 cursor-pointer"
-        >
-          + Column
-        </button>
-      </div>
-    </div>
-  );
-}
 
 // ── Toggle Block (Clean collapsible, no emojis) ───────────────────────────────
 
