@@ -1,5 +1,7 @@
 import type { IconComponent } from "@components/primitives/Icons";
 
+export type MenuItemVariant = "ghost" | "primary" | "hovered" | "brand";
+
 export interface MenuItemProps {
   icon?: IconComponent;
   label: string;
@@ -8,9 +10,13 @@ export interface MenuItemProps {
   selected?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** Visual variant matching Figma NavItem: ghost (default), primary, hovered, brand */
+  variant?: MenuItemVariant;
 }
 
 export interface MenuProps {
   children: React.ReactNode;
+  /** `default` = 200px (w-50), `sm` = 150px (w-37.5, Figma Sub Menu) */
+  size?: "default" | "sm";
   className?: string;
 }

@@ -19,4 +19,6 @@ export * from './FooterBlur';
 export * from './Toaster';
 export * from './ResourceCard';
 export * from './FeatureCover';
+export * from './NumberButton';
+export * from './ProfileCard';
 export * from './ErrorBoundary';

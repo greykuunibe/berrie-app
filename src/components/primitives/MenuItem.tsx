@@ -2,29 +2,51 @@ import { Icon } from "@components/primitives/Icons";
 import { Check } from "@Icons";
 import type { MenuItemProps } from "./Menu.type";
 
-export function MenuItem({ icon, label, onClick, rightIcon, selected, danger, disabled }: MenuItemProps) {
+export function MenuItem({
+  icon,
+  label,
+  onClick,
+  rightIcon,
+  selected,
+  danger,
+  disabled,
+  variant = "ghost",
+}: MenuItemProps) {
+  const isBrand = variant === "brand" && !danger;
+
+  const variantClasses = danger
+    ? "text-danger hover:bg-danger-surface"
+    : variant === "brand"
+      ? "brand-gradient border border-border-brand text-text-inverted element-box-shadow"
+      : variant === "primary"
+        ? "bg-surface-1 border border-border-gray-1 text-text-primary element-box-shadow hover:bg-surface-0"
+        : variant === "hovered"
+          ? "bg-surface-2 text-text-primary"
+          : "text-text-primary hover:bg-surface-2";
+
+  const iconColor = danger ? "danger" : isBrand ? "white" : "muted";
+  const rightColor = danger ? "danger" : isBrand ? "white" : "muted";
+
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       className={[
-        "flex items-center justify-between w-full min-h-6.5 px-2 py-2 gap-1.5 rounded-md text-left transition-colors",
-        danger
-          ? "text-danger hover:bg-danger-surface"
-          : "text-text-primary hover:bg-surface-2",
+        "flex items-center justify-between w-full min-h-6.5 px-2 py-1.5 gap-1.5 rounded-md text-left transition-colors",
+        variantClasses,
         disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer",
       ].join(" ")}
     >
       <span className="flex items-center gap-1.5 min-w-0">
-        {icon && <Icon icon={icon} size={16} color={danger ? "danger" : "muted"} />}
-        <span className="text-sm leading-none truncate">
+        {icon && <Icon icon={icon} size={16} color={iconColor} />}
+        <span className="text-sm leading-4.5 truncate">
           {label}
         </span>
       </span>
 
-      {selected && <Icon icon={Check} size={16} color="brand" />}
-      {!selected && rightIcon && <Icon icon={rightIcon} size={16} color="muted" />}
+      {selected && <Icon icon={Check} size={16} color={isBrand ? "white" : "brand"} />}
+      {!selected && rightIcon && <Icon icon={rightIcon} size={16} color={rightColor} />}
     </button>
   );
 }

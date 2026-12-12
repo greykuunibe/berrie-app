@@ -13,6 +13,7 @@ const MORE_W = 36;      // more button width (w-8 = 32px + 2px gap + a bit of bu
 type SegmentedToggleProps = Extract<ToggleGroupProps, { variant: "toggle" }>;
 
 function SegmentedToggleGroup({
+  appearance = "default",
   options,
   value,
   onChange,
@@ -97,9 +98,21 @@ function SegmentedToggleGroup({
     setMoreOpen((v) => !v);
   }
 
+  const containerClass =
+    appearance === "elevated"
+      ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow"
+      : appearance === "flat"
+        ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-transparent"
+        : "h-9 flex items-stretch p-1 gap-0.5 rounded-full bg-surface-2";
+
+  const activePillClass =
+    appearance === "default"
+      ? "absolute inset-0 element-box-shadow rounded-full bg-surface-1"
+      : "absolute inset-0 rounded-full bg-surface-2";
+
   return (
     <>
-      <div ref={containerRef} className="h-9 flex items-stretch p-1 gap-0.5 rounded-full bg-surface-2">
+      <div ref={containerRef} className={`${containerClass}${stretch ? " w-full" : ""}`}>
         {options.map((opt: ToggleOption, i) => {
           const active = opt.value === value;
           const hidden = i >= visibleCount;
@@ -112,12 +125,12 @@ function SegmentedToggleGroup({
               aria-hidden={hidden || undefined}
               tabIndex={hidden ? -1 : undefined}
               className={`relative flex items-center justify-center gap-1.5 h-full px-3 rounded-full cursor-pointer select-none ${hidden ? " hidden" : ""}${stretch ? " flex-1" : ""}`}
-              style={{ minWidth: iconOnly ? "2.25rem" : undefined }}
+              style={{ minWidth: iconOnly ? "2.5rem" : undefined }}
             >
               {active && !hidden && (
                 <motion.span
                   layoutId={`${uid}-active-bg`}
-                  className="absolute inset-0 element-box-shadow rounded-full bg-surface-1"
+                  className={activePillClass}
                   transition={{ type: "spring", duration: 0.3, bounce: 0.15 }}
                 />
               )}

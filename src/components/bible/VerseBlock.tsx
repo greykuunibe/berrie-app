@@ -1,6 +1,5 @@
 import { memo, useCallback, type ReactNode } from "react";
-import { Icon } from "@components/primitives/Icons";
-import { Note } from "@Icons";
+import { AddNoteBadge } from "./AddNoteBadge";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlight";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -22,6 +21,9 @@ export interface VerseBlockProps {
   text: string;
   highlights?: TextHighlight[];
   hasNote?: boolean;
+  noteTitle?: string;
+  noteSubtitle?: string;
+  noteOpen?: boolean;
   searchQuery?: string;
   searchRange?: { start: number; end: number };
   dimText?: boolean;
@@ -98,6 +100,9 @@ export const VerseBlock = memo(function VerseBlock({
   text,
   highlights = EMPTY_HIGHLIGHTS,
   hasNote,
+  noteTitle,
+  noteSubtitle,
+  noteOpen,
   searchQuery,
   searchRange,
   dimText,
@@ -167,13 +172,11 @@ export const VerseBlock = memo(function VerseBlock({
       </span>
 
       {hasNote && (
-        <button
-          type="button"
-          className="shrink-0 flex items-center justify-center brand-gradient border border-border-brand rounded-full select-none"
-          style={{ width: 20, height: 20, padding: 3 }}
-        >
-          <Icon icon={Note} size={8} color="white" />
-        </button>
+        <AddNoteBadge
+          title={noteTitle}
+          subtitle={noteSubtitle}
+          defaultOpen={noteOpen}
+        />
       )}
     </div>
   );
