@@ -16,6 +16,7 @@ import {
   ContextMenu,
   NumberButton,
   ProfileCard,
+  VerseCard,
 } from "@components/primitives";
 import {
   CVSelector,
@@ -27,7 +28,6 @@ import {
   NoteInputToolbar,
   SendNoteToolbar,
   AddNoteBadge,
-  VerseCard,
   ReaderBookSelectionMenu,
   type HighlightColor,
   type ReaderBookMenuView,
@@ -47,7 +47,6 @@ import {
   HeadingBlock,
   BodyTextBlock,
   ListItemBlock,
-  BibleVerseBlock,
   PageBlock,
   FileBlock,
   DividerBlock,
@@ -1267,7 +1266,8 @@ export function UILibrary() {
                     </div>
 
                     <HeadingBlock variant="h3">Scripture Anchor</HeadingBlock>
-                    <BibleVerseBlock
+                    <VerseCard
+                      fullWidth
                       reference="Genesis 1:1–3"
                       translation="BSB"
                       text="In the beginning God created the heavens and the earth. Now the earth was formless and void... And God said, Let there be light, and there was light."

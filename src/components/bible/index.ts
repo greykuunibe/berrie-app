@@ -10,6 +10,6 @@ export * from "./SelectionContainer";
 export * from "./ReaderLeftPanel";
 export * from "./ReaderRightPanel";
 export * from "./AddNoteBadge";
-export * from "./VerseCard";
+export * from "@components/primitives/VerseCard";
 export * from "./TextSelectionPillToolbar";
 export * from "./ReaderBookSelectionMenu";

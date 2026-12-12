@@ -1,4 +1,4 @@
-import { Button } from "@components/primitives";
+import { Button } from "./Button";
 import { ChevronDown } from "@Icons";
 
 export interface VerseCardProps {
@@ -8,6 +8,8 @@ export interface VerseCardProps {
   translation?: string;
   /** Scripture verse text */
   text: string;
+  /** When true, fills parent width (e.g. inside Notes) instead of the fixed 300px card width */
+  fullWidth?: boolean;
   /** Called when the underlined reference link is clicked */
   onReferenceClick?: () => void;
   /** Called when the translation pill is clicked */
@@ -16,7 +18,7 @@ export interface VerseCardProps {
 }
 
 /**
- * Figma `Verse Card` (300px × min-h 150px).
+ * Global `VerseCard` component (Figma `Verse Card`).
  * Top row: underlined 12px reference on left + compact 30px translation pill on right.
  * Body: 14px muted verse text.
  */
@@ -24,6 +26,7 @@ export function VerseCard({
   reference,
   translation = "KJV",
   text,
+  fullWidth = false,
   onReferenceClick,
   onTranslationClick,
   className,
@@ -31,7 +34,8 @@ export function VerseCard({
   return (
     <div
       className={[
-        "flex flex-col justify-between gap-6 w-75 max-w-full min-h-37.5 p-4 rounded-xl",
+        "flex flex-col justify-between gap-4 max-w-full p-4 rounded-xl",
+        fullWidth ? "w-full min-h-28" : "w-75 min-h-37.5",
         "bg-surface-1 border border-border-gray-1 element-box-shadow",
         className,
       ]
@@ -41,7 +45,10 @@ export function VerseCard({
       <div className="flex items-center justify-between gap-3 w-full">
         <button
           type="button"
-          onClick={onReferenceClick}
+          onClick={(e) => {
+            e.stopPropagation();
+            onReferenceClick?.();
+          }}
           className="text-xs font-medium leading-4 text-text-primary underline underline-offset-2 decoration-text-muted hover:text-text-brand hover:decoration-text-brand transition-colors cursor-pointer text-left truncate"
         >
           {reference}
@@ -54,16 +61,21 @@ export function VerseCard({
           iconPosition="right"
           iconSize={12}
           iconColor="muted"
-          onClick={onTranslationClick}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTranslationClick?.();
+          }}
           className="h-7.5! px-2.5! text-xs! shrink-0"
         >
           {translation}
         </Button>
       </div>
 
-      <p className="text-sm leading-5 text-text-muted m-0">
-        {text}
-      </p>
+      {text && (
+        <p className="text-sm leading-5 text-text-muted m-0">
+          {text}
+        </p>
+      )}
     </div>
   );
 }

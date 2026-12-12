@@ -7,7 +7,6 @@ import {
 } from "@components/primitives";
 import {
   Attachment,
-  Bible,
   ChevronRight,
   Download,
   More,
@@ -152,53 +151,7 @@ export function ListItemBlock({
   );
 }
 
-// ── 5. BibleVerseBlock (Figma: Embedded Bible Verse Block in Notes) ──────────
-
-export interface BibleVerseBlockProps {
-  reference: string;
-  translation?: string;
-  text: string;
-  onOpenPassage?: () => void;
-  className?: string;
-}
-
-export function BibleVerseBlock({
-  reference,
-  translation = "BSB",
-  text,
-  onOpenPassage,
-  className,
-}: BibleVerseBlockProps) {
-  return (
-    <div
-      className={[
-        "flex flex-col gap-2 w-full p-4 rounded-xl bg-surface-0 border border-border-gray-1",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onOpenPassage}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-brand hover:underline cursor-pointer"
-        >
-          <Icon icon={Bible} size={14} color="brand" />
-          <span>{reference}</span>
-        </button>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-1 border border-border-gray-1 text-text-muted">
-          {translation}
-        </span>
-      </div>
-      <p className="text-sm leading-6 text-text-primary font-serif italic m-0">
-        "{text}"
-      </p>
-    </div>
-  );
-}
-
-// ── 6. PageBlock (Figma: Sub-page link block with FeatureCover xs) ───────────
+// ── 5. PageBlock (Figma: Sub-page link block with FeatureCover xs) ───────────
 
 export interface PageBlockProps {
   title: string;
