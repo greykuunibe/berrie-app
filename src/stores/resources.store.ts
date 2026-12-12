@@ -136,7 +136,15 @@ interface ResourcesStore {
   activeTab: ResourceTab;
   /** All commentary verse ranges currently visible in the panel */
   activeCommentaryVerseRanges: { from: number; to: number }[];
-  setActiveCommentaryVerseRanges: (ranges: { from: number; to: number }[]) => void;
+  /** Chapter ID that activeCommentaryVerseRanges belong to (prevents stale cross-chapter highlights/scrolls) */
+  activeCommentaryChapterId: number | null;
+  /** Monotonic counter incremented ONLY when the user scrolls the commentary panel */
+  commentaryScrollSeq: number;
+  setActiveCommentaryVerseRanges: (
+    ranges: { from: number; to: number }[],
+    chapterId?: number | null,
+    userInitiated?: boolean,
+  ) => void;
   compareTranslationId: number | null;
   setCompareTranslationId: (id: number | null) => void;
   isLoading: boolean;
@@ -188,7 +196,14 @@ export const useResourcesStore = create<ResourcesStore>()(
       lexiconResults: [],
       activeTab: "commentary",
       activeCommentaryVerseRanges: [],
-      setActiveCommentaryVerseRanges: (ranges) => set({ activeCommentaryVerseRanges: ranges }),
+      activeCommentaryChapterId: null,
+      commentaryScrollSeq: 0,
+      setActiveCommentaryVerseRanges: (ranges, chapterId = null, userInitiated = false) =>
+        set((s) => ({
+          activeCommentaryVerseRanges: ranges,
+          activeCommentaryChapterId: ranges.length > 0 ? chapterId : null,
+          commentaryScrollSeq: userInitiated ? s.commentaryScrollSeq + 1 : s.commentaryScrollSeq,
+        })),
       compareTranslationId: null,
       setCompareTranslationId: (id) => set({ compareTranslationId: id }),
       isLoading: false,
@@ -224,7 +239,16 @@ export const useResourcesStore = create<ResourcesStore>()(
 
       loadCommentaryForChapter: async (chapterId: number) => {
         const reqId = ++commentaryReqSeq;
-        set({ activeChapterId: chapterId });
+        const prevChapterId = get().activeChapterId;
+        if (prevChapterId !== chapterId) {
+          set({
+            activeChapterId: chapterId,
+            activeCommentaryVerseRanges: [],
+            activeCommentaryChapterId: null,
+          });
+        } else {
+          set({ activeChapterId: chapterId });
+        }
 
         // Ensure commentaries metadata is loaded before querying entries
         const { commentaries } = get();
@@ -300,7 +324,12 @@ export const useResourcesStore = create<ResourcesStore>()(
       },
 
       setActiveCommentary: (commentaryId) => {
-        set({ activeCommentaryId: commentaryId, commentaryEntries: [] });
+        set({
+          activeCommentaryId: commentaryId,
+          commentaryEntries: [],
+          activeCommentaryVerseRanges: [],
+          activeCommentaryChapterId: null,
+        });
         const { activeChapterId, loadCommentaryForChapter } = get();
         if (activeChapterId != null) {
           void loadCommentaryForChapter(activeChapterId);

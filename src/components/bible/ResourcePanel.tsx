@@ -429,15 +429,18 @@ function ResourceSelectorMenu({
 
 function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources: boolean }) {
   const commentaryEntries   = useResourcesStore((s) => s.commentaryEntries);
+  const activeChapterId     = useResourcesStore((s) => s.activeChapterId);
   const isLoadingCommentary = useResourcesStore((s) => s.isLoadingCommentary);
   const activeCommentaryId  = useResourcesStore((s) => s.activeCommentaryId);
   const commentaries        = useResourcesStore((s) => s.commentaries);
   const resources           = useResourcesStore((s) => s.resources);
   const setVerseRanges      = useResourcesStore((s) => s.setActiveCommentaryVerseRanges);
 
-  const contentWrapRef = useRef<HTMLDivElement>(null);
-  const entryRefs      = useRef<Map<number, HTMLElement>>(new Map());
-  const closeTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const contentWrapRef      = useRef<HTMLDivElement>(null);
+  const entryRefs           = useRef<Map<number, HTMLElement>>(new Map());
+  const closeTimerRef       = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userScrolledRef     = useRef(false);
+  const resettingScrollRef  = useRef(false);
 
   // Memoize expensive DOMPurify + regex HTML transformations & word counts per chapter
   const preparedEntries = useMemo(
@@ -463,37 +466,86 @@ function CommentaryContent({ hasCommentaryResources }: { hasCommentaryResources:
     return Math.max(1, Math.ceil(totalWords / 200));
   }, [commentaryEntries]);
 
-  // Track all commentary entries currently visible and expose their verse ranges
+  // Reset commentary scroll position when switching to a new chapter's commentary
+  const entriesChapterId = commentaryEntries[0]?.chapter_id ?? null;
+  useEffect(() => {
+    const scrollRoot = contentWrapRef.current?.parentElement ?? null;
+    userScrolledRef.current = false;
+    if (!scrollRoot) return;
+    resettingScrollRef.current = true;
+    scrollRoot.scrollTop = 0;
+    const rafId = requestAnimationFrame(() => {
+      resettingScrollRef.current = false;
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+      resettingScrollRef.current = false;
+    };
+  }, [entriesChapterId, activeCommentaryId]);
+
+  // Track visible commentary entries and expose their verse ranges.
+  // Only mark updates as userInitiated when the user actually interacts with and scrolls
+  // the commentary pane, so loading a new chapter highlights its verses without hijacking Reader scroll.
   useEffect(() => {
     if (!entryRefs.current.size) return;
 
+    const chapterIdForEntries = commentaryEntries[0]?.chapter_id ?? null;
+    // Ignore stale entries from the previous chapter while the newly selected chapter is loading
+    if (chapterIdForEntries == null || (activeChapterId != null && chapterIdForEntries !== activeChapterId)) {
+      return;
+    }
+
     const scrollRoot = contentWrapRef.current?.parentElement ?? null;
+
+    const computeVisibleRanges = () => {
+      const rootBounds = scrollRoot?.getBoundingClientRect();
+      const viewportTop = scrollRoot && rootBounds
+        ? rootBounds.top + scrollRoot.clientTop
+        : 0;
+      const viewportBottom = scrollRoot
+        ? viewportTop + scrollRoot.clientHeight
+        : window.innerHeight;
+      const visible: { from: number; to: number }[] = [];
+      entryRefs.current.forEach((el, idx) => {
+        const entry = commentaryEntries[idx];
+        if (!entry || entry.from_verse == null) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.top < viewportBottom && rect.bottom > viewportTop) {
+          visible.push({ from: entry.from_verse, to: entry.to_verse ?? entry.from_verse });
+        }
+      });
+      return visible;
+    };
+
+    const markUserInteraction = () => {
+      if (!resettingScrollRef.current) {
+        userScrolledRef.current = true;
+      }
+    };
+
+    scrollRoot?.addEventListener("wheel", markUserInteraction, { passive: true });
+    scrollRoot?.addEventListener("touchstart", markUserInteraction, { passive: true });
+    scrollRoot?.addEventListener("pointerdown", markUserInteraction, { passive: true });
+    scrollRoot?.addEventListener("keydown", markUserInteraction, { passive: true });
+
     const observer = new IntersectionObserver(
       () => {
-        const rootBounds = scrollRoot?.getBoundingClientRect();
-        const viewportTop = scrollRoot && rootBounds
-          ? rootBounds.top + scrollRoot.clientTop
-          : 0;
-        const viewportBottom = scrollRoot
-          ? viewportTop + scrollRoot.clientHeight
-          : window.innerHeight;
-        const visible: { from: number; to: number }[] = [];
-        entryRefs.current.forEach((el, idx) => {
-          const entry = commentaryEntries[idx];
-          if (!entry || entry.from_verse == null) return;
-          const rect = el.getBoundingClientRect();
-          if (rect.top < viewportBottom && rect.bottom > viewportTop) {
-            visible.push({ from: entry.from_verse, to: entry.to_verse ?? entry.from_verse });
-          }
-        });
-        setVerseRanges(visible);
+        const visible = computeVisibleRanges();
+        setVerseRanges(visible, chapterIdForEntries, userScrolledRef.current);
       },
-      { threshold: 0 },
+      { root: scrollRoot, threshold: 0 },
     );
 
     entryRefs.current.forEach((el) => observer.observe(el));
-    return () => { observer.disconnect(); setVerseRanges([]); };
-  }, [commentaryEntries, setVerseRanges]);
+    return () => {
+      observer.disconnect();
+      scrollRoot?.removeEventListener("wheel", markUserInteraction);
+      scrollRoot?.removeEventListener("touchstart", markUserInteraction);
+      scrollRoot?.removeEventListener("pointerdown", markUserInteraction);
+      scrollRoot?.removeEventListener("keydown", markUserInteraction);
+      setVerseRanges([], null, false);
+    };
+  }, [commentaryEntries, activeChapterId, setVerseRanges]);
 
   const [popover, setPopover] = useState<{
     refText: string; text: string | null; loading: boolean; top: number; left: number;
