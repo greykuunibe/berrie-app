@@ -32,8 +32,10 @@ import {
 import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useBibleStore } from "@/stores/bible.store";
-import { fetchBooks, fetchTranslations } from "@/lib/bible.service";
+import { fetchBooks, fetchTranslations, fetchVersesByRef } from "@/lib/bible.service";
 import {
+  formatVersePreview,
+  getAtVerseSuggestion,
   parseAtVerseReference,
   resolveAtVerseReference,
   resolveVerseByIds,
@@ -44,7 +46,14 @@ import {
   NOTE_COLOR_SWATCHES,
 } from "@/lib/note-templates";
 import { toast } from "@/lib/toast";
-import type { BlockAlign, BlockTint, NoteBlock, NoteBlockType, Translation } from "@/types";
+import type {
+  BlockAlign,
+  BlockTint,
+  NoteBlock,
+  NoteBlockType,
+  Translation,
+  Verse,
+} from "@/types";
 import { SLASH_COMMANDS, type BlockOption } from "./block-options";
 import {
   DividerBlock,
@@ -261,6 +270,13 @@ export const NoteBlockEditor = forwardRef<
   const activeTranslation = useBibleStore((s) => s.activeTranslation);
   const selectBook = useBibleStore((s) => s.selectBook);
   const loadChapters = useBibleStore((s) => s.loadChapters);
+  const loadBooks = useBibleStore((s) => s.loadBooks);
+  const loadTranslations = useBibleStore((s) => s.loadTranslations);
+
+  useEffect(() => {
+    if (books.length === 0) void loadBooks();
+    if (translations.length === 0) void loadTranslations();
+  }, [books.length, loadBooks, loadTranslations, translations.length]);
 
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const blockElRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -280,6 +296,16 @@ export const NoteBlockEditor = forwardRef<
 
   const [translationMenuBlockId, setTranslationMenuBlockId] = useState<string | null>(null);
   const [resolvingVerseBlockId, setResolvingVerseBlockId] = useState<string | null>(null);
+  const [atCandidateState, setAtCandidateState] = useState<{
+    blockId: string;
+    text: string;
+    index: number;
+  } | null>(null);
+  const [dismissedAtKey, setDismissedAtKey] = useState<string | null>(null);
+  const [atChapterVerses, setAtChapterVerses] = useState<{
+    key: string;
+    verses: Verse[];
+  } | null>(null);
 
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
@@ -294,6 +320,126 @@ export const NoteBlockEditor = forwardRef<
     () => [...blocks].sort((a, b) => a.position - b.position),
     [blocks],
   );
+
+  // Active block inline `@verse` completion suggestion + live verse preview
+  const activeAtContext = useMemo(() => {
+    if (!activeBlockId) return null;
+    const block = sortedBlocks.find((b) => b.id === activeBlockId);
+    if (!block || block.type !== "text") return null;
+    const text = typeof block.content?.text === "string" ? block.content.text : "";
+    if (!text.startsWith("@") || text.includes("\n")) return null;
+    const align = typeof block.content?.align === "string" ? block.content.align : "left";
+    if (align === "center" || align === "right") return null;
+
+    const dismissKey = `${block.id}:${text}`;
+    if (dismissedAtKey === dismissKey) return null;
+
+    const candidateIndex =
+      atCandidateState &&
+      atCandidateState.blockId === block.id &&
+      atCandidateState.text === text
+        ? atCandidateState.index
+        : 0;
+
+    const base = getAtVerseSuggestion(text, books, { candidateIndex });
+    if (!base) return null;
+
+    const translationId = activeTranslation?.id ?? translations[0]?.id ?? null;
+    const chapterKey =
+      base.book && base.chapter && translationId
+        ? `${base.book.id}:${base.chapter}:${translationId}`
+        : null;
+    const matchedVerses =
+      chapterKey && atChapterVerses?.key === chapterKey
+        ? atChapterVerses.verses
+        : null;
+
+    const suggestion = matchedVerses
+      ? (getAtVerseSuggestion(text, books, {
+          candidateIndex,
+          verseCount: matchedVerses.length,
+        }) ?? base)
+      : base;
+
+    const ghostSuffix =
+      suggestion.stage === "complete" && suggestion.parsed && matchedVerses
+        ? (formatVersePreview(
+            matchedVerses,
+            suggestion.parsed.verse,
+            suggestion.parsed.endVerse,
+          ) ?? "")
+        : suggestion.ghostSuffix;
+
+    return {
+      blockId: block.id,
+      text,
+      suggestion,
+      ghostSuffix,
+      spaced: Boolean(suggestion.spaced),
+      chapterKey,
+      prefetchBookId: suggestion.book?.id ?? null,
+      prefetchBookChapters: suggestion.book?.chapter_count ?? 0,
+      prefetchChapter: suggestion.chapter ?? null,
+      translationId,
+    };
+  }, [
+    activeBlockId,
+    activeTranslation?.id,
+    atCandidateState,
+    atChapterVerses,
+    books,
+    dismissedAtKey,
+    sortedBlocks,
+    translations,
+  ]);
+
+  // Warm chapter verses in the background as soon as `@Book Chapter` is recognized
+  const prefetchChapterKey = activeAtContext?.chapterKey ?? null;
+  const prefetchBookId = activeAtContext?.prefetchBookId ?? null;
+  const prefetchBookChapters = activeAtContext?.prefetchBookChapters ?? 0;
+  const prefetchChapter = activeAtContext?.prefetchChapter ?? null;
+  const prefetchTranslationId = activeAtContext?.translationId ?? null;
+
+  useEffect(() => {
+    if (
+      !prefetchChapterKey ||
+      !prefetchBookId ||
+      !prefetchChapter ||
+      !prefetchTranslationId ||
+      prefetchChapter < 1 ||
+      prefetchChapter > prefetchBookChapters
+    ) {
+      return;
+    }
+    if (atChapterVerses?.key === prefetchChapterKey) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetchVersesByRef(
+        prefetchBookId,
+        prefetchChapter,
+        prefetchTranslationId,
+      )
+        .then((verses) => {
+          if (!cancelled) {
+            setAtChapterVerses({ key: prefetchChapterKey, verses });
+          }
+        })
+        .catch(() => {});
+    }, 90);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    atChapterVerses?.key,
+    prefetchBookChapters,
+    prefetchBookId,
+    prefetchChapter,
+    prefetchChapterKey,
+    prefetchTranslationId,
+  ]);
 
   // Pointer-based drag-and-drop for block reordering (works reliably in browsers & Tauri webviews)
   const dragStateRef = useRef(dragState);
@@ -974,6 +1120,69 @@ export const NoteBlockEditor = forwardRef<
       }
 
       const text = typeof block.content?.text === "string" ? block.content.text : "";
+      const el = e.currentTarget;
+
+      // Inline `@verse` completion keyboard controls (Tab / ArrowRight accept, Up/Down cycle books, Escape dismiss)
+      if (
+        block.type === "text" &&
+        activeAtContext &&
+        activeAtContext.blockId === block.id
+      ) {
+        const { suggestion } = activeAtContext;
+        const atEnd =
+          el.selectionStart === el.value.length &&
+          el.selectionEnd === el.value.length;
+
+        if (
+          suggestion.acceptedText &&
+          (e.key === "Tab" || (e.key === "ArrowRight" && atEnd))
+        ) {
+          e.preventDefault();
+          const accepted = suggestion.acceptedText;
+          setAtCandidateState(null);
+          setDismissedAtKey(null);
+          await updateBlock(block.id, {
+            content: { ...block.content, text: accepted },
+          });
+          requestAnimationFrame(() => {
+            const input = inputRefs.current.get(block.id);
+            if (input) {
+              autoResize(input);
+              input.focus();
+              input.setSelectionRange(accepted.length, accepted.length);
+            }
+          });
+          return;
+        }
+
+        if (
+          suggestion.stage === "book" &&
+          (suggestion.candidateCount ?? 0) > 1 &&
+          (e.key === "ArrowDown" || e.key === "ArrowUp")
+        ) {
+          e.preventDefault();
+          const total = suggestion.candidateCount ?? 1;
+          const delta = e.key === "ArrowDown" ? 1 : -1;
+          setAtCandidateState((prev) => {
+            const currentIdx =
+              prev && prev.blockId === block.id && prev.text === text
+                ? prev.index
+                : 0;
+            return {
+              blockId: block.id,
+              text,
+              index: (currentIdx + delta + total) % total,
+            };
+          });
+          return;
+        }
+
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setDismissedAtKey(`${block.id}:${text}`);
+          return;
+        }
+      }
 
       // Enter converts @reference into a VerseCard, or inserts next block
       if (e.key === "Enter" && !e.shiftKey && block.type !== "code") {
@@ -1028,7 +1237,6 @@ export const NoteBlockEditor = forwardRef<
       }
 
       // ArrowUp / ArrowDown block navigation
-      const el = e.currentTarget;
       if (e.key === "ArrowUp" && el.selectionStart === 0 && index > 0) {
         const prevBlock = sortedBlocks[index - 1];
         if (prevBlock && inputRefs.current.has(prevBlock.id)) {
@@ -1050,6 +1258,7 @@ export const NoteBlockEditor = forwardRef<
       }
     },
     [
+      activeAtContext,
       applySlashCommand,
       commitAtVerseReference,
       deleteBlock,
@@ -1493,19 +1702,27 @@ export const NoteBlockEditor = forwardRef<
                   )}
 
                   <div className="relative flex-1 min-w-0">
-                    {block.type === "text" && c.text === "@" && (
-                      <div
-                        aria-hidden="true"
-                        className={`pointer-events-none select-none absolute inset-0 overflow-hidden whitespace-nowrap truncate ${getTextAreaTypography(
-                          block.type,
-                        )}`}
-                      >
-                        <span className="invisible">@</span>
-                        <span className="ml-1 text-text-muted/45">
-                          Type a verse like @matthew:1:4 or @john 3:16 and press Enter
-                        </span>
-                      </div>
-                    )}
+                    {activeAtContext &&
+                      activeAtContext.blockId === block.id &&
+                      activeAtContext.ghostSuffix && (
+                        <div
+                          aria-hidden="true"
+                          className={`pointer-events-none select-none absolute inset-0 overflow-hidden text-ellipsis whitespace-nowrap ${getTextAreaTypography(
+                            block.type,
+                          )}`}
+                        >
+                          <span className={`invisible whitespace-pre ${inlineClasses}`}>
+                            {activeAtContext.text}
+                          </span>
+                          <span
+                            className={`whitespace-pre no-underline not-italic font-normal text-text-muted/45 ${
+                              activeAtContext.spaced ? "ml-1.5" : ""
+                            }`}
+                          >
+                            {activeAtContext.ghostSuffix}
+                          </span>
+                        </div>
+                      )}
                     <textarea
                       ref={(el) => {
                         if (el) {
