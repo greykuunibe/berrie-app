@@ -82,6 +82,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const [activeChapter, setActiveChapter] = useState<number>(Number(chParam));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isScrollingProgrammatically = useRef(false);
+  const programmaticScrollSourceRef = useRef<"chapter" | "commentary" | null>(null);
   const scrollCleanupRef = useRef<(() => void) | null>(null);
   const pendingInitialScrollRef = useRef<number | null>(null);
 
@@ -94,6 +95,7 @@ export function Reader({ tabId, bookId }: ReaderProps) {
   const rawCommentaryVerseRanges = useResourcesStore((s) => s.activeCommentaryVerseRanges);
   const commentaryRangesChapterId = useResourcesStore((s) => s.activeCommentaryChapterId);
   const commentaryScrollSeq = useResourcesStore((s) => s.commentaryScrollSeq);
+  const commentaryScrollSource = useResourcesStore((s) => s.commentaryScrollSource);
   const activeTab = useResourcesStore((s) => s.activeTab);
   const dimCenter = panelOpen && activeTab === "compare";
 
@@ -164,60 +166,67 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     scrollCleanupRef.current?.();
     scrollCleanupRef.current = null;
     isScrollingProgrammatically.current = false;
+    programmaticScrollSourceRef.current = null;
   }, []);
 
   useEffect(() => clearProgrammaticScroll, [clearProgrammaticScroll]);
 
-  const lockProgrammaticScroll = useCallback((container: HTMLDivElement) => {
-    scrollCleanupRef.current?.();
-    isScrollingProgrammatically.current = true;
+  const lockProgrammaticScroll = useCallback(
+    (container: HTMLDivElement, source: "chapter" | "commentary" = "chapter") => {
+      scrollCleanupRef.current?.();
+      isScrollingProgrammatically.current = true;
+      programmaticScrollSourceRef.current = source;
 
-    let rafId = 0;
-    let idleTimerId: ReturnType<typeof setTimeout> | undefined;
+      let rafId = 0;
+      let idleTimerId: ReturnType<typeof setTimeout> | undefined;
 
-    const unlock = () => {
-      clearTimeout(maxTimerId);
-      clearTimeout(idleTimerId);
-      container.removeEventListener("scroll", onScroll);
-      container.removeEventListener("scrollend", onScrollEnd);
-      container.removeEventListener("wheel", unlock);
-      container.removeEventListener("touchstart", unlock);
-      if (rafId) cancelAnimationFrame(rafId);
-      scrollCleanupRef.current = null;
-      isScrollingProgrammatically.current = false;
-    };
+      const unlock = () => {
+        clearTimeout(maxTimerId);
+        clearTimeout(idleTimerId);
+        container.removeEventListener("scroll", onScroll);
+        container.removeEventListener("scrollend", onScrollEnd);
+        container.removeEventListener("wheel", unlock);
+        container.removeEventListener("touchstart", unlock);
+        if (rafId) cancelAnimationFrame(rafId);
+        scrollCleanupRef.current = null;
+        isScrollingProgrammatically.current = false;
+        programmaticScrollSourceRef.current = null;
+      };
 
-    const onScroll = () => {
-      clearTimeout(idleTimerId);
-      idleTimerId = setTimeout(unlock, 180);
-    };
+      const onScroll = () => {
+        clearTimeout(idleTimerId);
+        idleTimerId = setTimeout(unlock, 180);
+      };
 
-    const onScrollEnd = () => {
-      rafId = requestAnimationFrame(unlock);
-    };
+      const onScrollEnd = () => {
+        rafId = requestAnimationFrame(unlock);
+      };
 
-    // Safety ceiling in case neither scrollend nor scroll events complete
-    const maxTimerId = setTimeout(unlock, 3000);
-    idleTimerId = setTimeout(unlock, 500);
-    container.addEventListener("scroll", onScroll, { passive: true });
-    container.addEventListener("scrollend", onScrollEnd, { once: true });
-    container.addEventListener("wheel", unlock, { once: true, passive: true });
-    container.addEventListener("touchstart", unlock, { once: true, passive: true });
+      // Safety ceiling in case neither scrollend nor scroll events complete
+      const maxTimerId = setTimeout(unlock, 3000);
+      idleTimerId = setTimeout(unlock, 500);
+      container.addEventListener("scroll", onScroll, { passive: true });
+      container.addEventListener("scrollend", onScrollEnd, { once: true });
+      container.addEventListener("wheel", unlock, { once: true, passive: true });
+      container.addEventListener("touchstart", unlock, { once: true, passive: true });
 
-    scrollCleanupRef.current = () => {
-      clearTimeout(maxTimerId);
-      clearTimeout(idleTimerId);
-      container.removeEventListener("scroll", onScroll);
-      container.removeEventListener("scrollend", onScrollEnd);
-      container.removeEventListener("wheel", unlock);
-      container.removeEventListener("touchstart", unlock);
-      if (rafId) cancelAnimationFrame(rafId);
-    };
-  }, []);
+      scrollCleanupRef.current = () => {
+        clearTimeout(maxTimerId);
+        clearTimeout(idleTimerId);
+        container.removeEventListener("scroll", onScroll);
+        container.removeEventListener("scrollend", onScrollEnd);
+        container.removeEventListener("wheel", unlock);
+        container.removeEventListener("touchstart", unlock);
+        if (rafId) cancelAnimationFrame(rafId);
+      };
+    },
+    [],
+  );
 
-  // Scroll the active chapter to follow ONLY explicit user scrolling in the commentary panel.
-  // Clamps scrollTop to stay within the active chapter's own bounds and locks programmatic
-  // scroll tracking so centering verses 1-4 can NEVER expose the previous chapter and cascade upward.
+  // Scroll the active chapter to follow explicit user scrolling or verse-pill clicks in commentary.
+  // - Never drops rapid commentary scrolls or pill clicks due to a prior commentary scroll still settling.
+  // - Clamps scrollTop strictly inside the active chapter's own bounds and locks chapter observation
+  //   so centering verses 1-4 can NEVER expose the previous chapter and cascade upward.
   useEffect(() => {
     if (commentaryScrollSeq === lastHandledCommentaryScrollSeqRef.current) return;
     lastHandledCommentaryScrollSeqRef.current = commentaryScrollSeq;
@@ -225,8 +234,16 @@ export function Reader({ tabId, bookId }: ReaderProps) {
     if (
       topmostCommentaryVerse == null ||
       !panelOpen ||
-      activeTab !== "commentary" ||
-      isScrollingProgrammatically.current
+      activeTab !== "commentary"
+    ) {
+      return;
+    }
+
+    // Don't let passive commentary scroll interrupt an in-flight chapter jump,
+    // but ALWAYS honor an explicit click on a commentary verse-range pill.
+    if (
+      commentaryScrollSource !== "click" &&
+      programmaticScrollSourceRef.current === "chapter"
     ) {
       return;
     }
@@ -262,10 +279,11 @@ export function Reader({ tabId, bookId }: ReaderProps) {
 
     if (Math.abs(container.scrollTop - clampedTarget) < 2) return;
 
-    lockProgrammaticScroll(container);
+    lockProgrammaticScroll(container, "commentary");
     container.scrollTo({ top: clampedTarget, behavior: "smooth" });
   }, [
     commentaryScrollSeq,
+    commentaryScrollSource,
     topmostCommentaryVerse,
     panelOpen,
     activeTab,
