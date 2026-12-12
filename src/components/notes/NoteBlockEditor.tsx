@@ -14,10 +14,10 @@ import {
   Icon,
   Menu,
   MenuItem,
+  VerseCard,
 } from "@components/primitives";
 import {
   Attachment,
-  Bible,
   Bold,
   Check,
   ChevronRight,
@@ -264,7 +264,6 @@ export const NoteBlockEditor = forwardRef<
     initialVerse?: number;
   } | null>(null);
 
-  const [expandedVerseIds, setExpandedVerseIds] = useState<Set<string>>(() => new Set());
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
   const [hoveredDragHandleBlockId, setHoveredDragHandleBlockId] = useState<string | null>(null);
@@ -1162,31 +1161,39 @@ export const NoteBlockEditor = forwardRef<
                   <hr className="border-t border-border-gray-1" />
                 </div>
               ) : block.type === "bible_verse" ? (
-                <BibleVerseBlockView
-                  block={block}
-                  expanded={expandedVerseIds.has(block.id)}
-                  onToggleExpand={() => {
-                    setExpandedVerseIds((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(block.id)) next.delete(block.id);
-                      else next.add(block.id);
-                      return next;
-                    });
-                  }}
-                  onEdit={() => {
-                    setVersePickerTarget({
-                      mode: "edit",
-                      blockId: block.id,
-                      initialBookId:
-                        typeof c.bookId === "number" ? c.bookId : undefined,
-                      initialChapter:
-                        typeof c.chapter === "number" ? c.chapter : undefined,
-                      initialVerse:
-                        typeof c.verse === "number" ? c.verse : undefined,
-                    });
-                  }}
-                  onOpenInReader={handleOpenVerseInReader}
-                />
+                <div className="py-1.5">
+                  <VerseCard
+                    fullWidth
+                    reference={
+                      typeof c.reference === "string" && c.reference
+                        ? c.reference
+                        : "John 3:16"
+                    }
+                    translation={
+                      typeof c.translation === "string" ? c.translation : "KJV"
+                    }
+                    text={typeof c.text === "string" ? c.text : ""}
+                    onReferenceClick={() =>
+                      handleOpenVerseInReader(
+                        typeof c.bookId === "number" ? c.bookId : 43,
+                        typeof c.bookName === "string" ? c.bookName : "John",
+                        typeof c.chapter === "number" ? c.chapter : 3,
+                      )
+                    }
+                    onTranslationClick={() =>
+                      setVersePickerTarget({
+                        mode: "edit",
+                        blockId: block.id,
+                        initialBookId:
+                          typeof c.bookId === "number" ? c.bookId : undefined,
+                        initialChapter:
+                          typeof c.chapter === "number" ? c.chapter : undefined,
+                        initialVerse:
+                          typeof c.verse === "number" ? c.verse : undefined,
+                      })
+                    }
+                  />
+                </div>
               ) : block.type === "page" ? (
                 <SubPageBlockView
                   block={block}
@@ -1574,81 +1581,6 @@ export const NoteBlockEditor = forwardRef<
     </div>
   );
 });
-
-// ── Bible Verse Block (Compact Figma Pill + Expandable Scripture Card) ────────
-
-function BibleVerseBlockView({
-  block,
-  expanded,
-  onToggleExpand,
-  onEdit,
-  onOpenInReader,
-}: {
-  block: NoteBlock;
-  expanded: boolean;
-  onToggleExpand: () => void;
-  onEdit: () => void;
-  onOpenInReader: (bookId: number, bookName: string, chapter: number) => void;
-}) {
-  const c = block.content ?? {};
-  const reference =
-    typeof c.reference === "string" && c.reference ? c.reference : "John 3:16";
-  const text = typeof c.text === "string" ? c.text : "";
-  const translation = typeof c.translation === "string" ? c.translation : "KJV";
-  const bookId = typeof c.bookId === "number" ? c.bookId : 43;
-  const bookName = typeof c.bookName === "string" ? c.bookName : "John";
-  const chapter = typeof c.chapter === "number" ? c.chapter : 3;
-
-  return (
-    <div className="py-1 px-1 flex flex-col items-start gap-2">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleExpand();
-        }}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-0 border border-border-gray-1 element-box-shadow text-xs font-medium text-text-primary hover:border-border-brand transition-colors cursor-pointer"
-      >
-        <span>{reference}</span>
-      </button>
-
-      {expanded && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="w-full rounded-xl bg-surface-0 border border-border-gray-1 p-3.5 flex flex-col gap-2.5"
-        >
-          {text && (
-            <p
-              className="text-sm leading-relaxed text-text-primary italic"
-              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
-            >
-              &ldquo;{text}&rdquo;
-            </p>
-          )}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-medium text-text-muted">
-              {reference} &middot; {translation}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button variant="ghost" size="sm" onClick={onEdit}>
-                Change
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                icon={Bible}
-                iconSize={14}
-                onClick={() => onOpenInReader(bookId, bookName, chapter)}
-              >
-                Open in Reader
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Nested Sub-Page Block (FeatureCover size="xs" + underlined title) ─────────
 
