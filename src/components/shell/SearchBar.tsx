@@ -104,7 +104,7 @@ export function SearchBar({ className }: { className?: string }) {
   }
 
   function handleCreateNote() {
-    void createNote("Untitled", { templateId: "blank" });
+    void createNote("Untitled");
     openTab({ type: "notes-list", label: "Notes", params: {} });
     closeMenu();
   }
