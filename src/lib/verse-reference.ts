@@ -1,5 +1,5 @@
 import { fetchVersesByRef } from "@/lib/bible.service";
-import type { Book, Translation } from "@/types";
+import type { Book, Translation, Verse } from "@/types";
 
 export interface ParsedVerseReference {
   book: Book;
@@ -297,4 +297,346 @@ export async function resolveAtVerseReference(
     parsed.endVerse,
     translation,
   );
+}
+
+// ── Inline `@verse` autocomplete suggestions ──────────────────────────────────
+
+export interface AtVerseSuggestion {
+  stage: "empty" | "book" | "chapter" | "verse" | "range" | "complete";
+  /** Muted non-selectable ghost text displayed inline right after the user's typed input */
+  ghostSuffix: string;
+  /** Whether to add a small visual gap before `ghostSuffix` (for hints, alias corrections, previews) */
+  spaced?: boolean;
+  /** Full replacement text when user accepts the suggestion with Tab or ArrowRight */
+  acceptedText?: string;
+  book?: Book;
+  chapter?: number;
+  verse?: number;
+  endVerse?: number;
+  /** Number of candidate books when in `book` stage (enables ArrowUp/ArrowDown cycling) */
+  candidateCount?: number;
+  /** Present when the user's input is already a complete valid verse reference */
+  parsed?: ParsedVerseReference;
+}
+
+/**
+ * Returns ranked book candidates for a partial or misspelled book query
+ * (e.g. "m", "mat", "1 ", "1co", "jn", "mathew").
+ */
+export function findMatchingBooks(query: string, books: Book[]): Book[] {
+  const trimmed = query.trim();
+  const norm = normalizeKey(trimmed);
+  if (!norm || books.length === 0) return [];
+
+  const lowerTrimmed = trimmed.toLowerCase();
+  const aliasTarget = BOOK_ALIASES[norm];
+  const aliasNorm = aliasTarget ? normalizeKey(aliasTarget) : null;
+
+  const seen = new Set<number>();
+  const results: Book[] = [];
+  const push = (book: Book) => {
+    if (!seen.has(book.id)) {
+      seen.add(book.id);
+      results.push(book);
+    }
+  };
+
+  // 1. Exact name, abbreviation, or alias match
+  for (const book of books) {
+    const bName = normalizeKey(book.name);
+    const bAbbr = normalizeKey(book.abbreviation ?? "");
+    if (bName === norm || bAbbr === norm) push(book);
+    else if (aliasNorm && (bName === aliasNorm || bAbbr === aliasNorm)) push(book);
+  }
+
+  // 2. Direct case-insensitive prefix on canonical book name (preserves spaces like "1 ")
+  const rawLower = query.toLowerCase();
+  for (const book of books) {
+    const nameLower = book.name.toLowerCase();
+    if (nameLower.startsWith(rawLower) || nameLower.startsWith(lowerTrimmed)) {
+      push(book);
+    }
+  }
+
+  // 3. Normalized prefix on book name or abbreviation (e.g. "1co" -> "1 Corinthians")
+  if (norm.length >= 2) {
+    for (const book of books) {
+      const bName = normalizeKey(book.name);
+      const bAbbr = normalizeKey(book.abbreviation ?? "");
+      if (bName.startsWith(norm) || bAbbr.startsWith(norm)) {
+        push(book);
+      }
+    }
+  }
+
+  // 4. Fuzzy match for minor typos (e.g. "mathew", "gensis")
+  if (results.length === 0 && norm.length >= 4) {
+    const maxAllowed = norm.length >= 7 ? 2 : 1;
+    const scored: Array<{ book: Book; dist: number }> = [];
+    for (const book of books) {
+      const dist = levenshtein(norm, normalizeKey(book.name));
+      if (dist <= maxAllowed) scored.push({ book, dist });
+    }
+    scored.sort((a, b) => a.dist - b.dist);
+    for (const item of scored) push(item.book);
+  }
+
+  return results;
+}
+
+const AT_RANGE_OPEN_REGEX =
+  /^@\s*([1-3]?\s*[a-zA-Z][a-zA-Z\s.]*?)\s*[:.\s]+\s*(\d+)\s*[:.\s]\s*(\d+)\s*[-–—]$/;
+const AT_VERSE_OPEN_REGEX =
+  /^@\s*([1-3]?\s*[a-zA-Z][a-zA-Z\s.]*?)\s*[:.\s]+\s*(\d+)\s*[:.\s]$/;
+const AT_CHAPTER_TYPED_REGEX =
+  /^@\s*([1-3]?\s*[a-zA-Z][a-zA-Z\s.]*?)\s*[:.\s]+\s*(\d+)$/;
+const AT_BOOK_SEP_REGEX =
+  /^@\s*([1-3]?\s*[a-zA-Z][a-zA-Z\s.]*?)(\s+|:)$/;
+const AT_BOOK_PARTIAL_REGEX = /^@([1-3]?\s*[a-zA-Z\s.]*)$/;
+
+/**
+ * Computes an inline ghost completion suggestion as the user types `@...`.
+ */
+export function getAtVerseSuggestion(
+  input: string,
+  books: Book[],
+  options?: { candidateIndex?: number; verseCount?: number },
+): AtVerseSuggestion | null {
+  if (!input.startsWith("@") || input.includes("\n")) return null;
+
+  if (input === "@") {
+    return {
+      stage: "empty",
+      ghostSuffix: "Type a verse like @matthew:1:4 or @john 3:16 and press Enter",
+      spaced: true,
+    };
+  }
+
+  if (books.length === 0) return null;
+
+  const verseCount = options?.verseCount;
+
+  // 1. Complete reference (e.g. "@John 3:16", "@mathew:1:4", "@1cor 13:4-7")
+  const parsed = parseAtVerseReference(input, books);
+  if (parsed && !/[-–—:.\s]$/.test(input)) {
+    if (parsed.chapter > parsed.book.chapter_count) {
+      return {
+        stage: "complete",
+        ghostSuffix: `(ch 1\u2013${parsed.book.chapter_count})`,
+        spaced: true,
+        book: parsed.book,
+        chapter: parsed.chapter,
+      };
+    }
+    if (
+      verseCount !== undefined &&
+      verseCount > 0 &&
+      (parsed.verse > verseCount ||
+        (parsed.endVerse !== undefined && parsed.endVerse > verseCount))
+    ) {
+      return {
+        stage: "complete",
+        ghostSuffix: `(v 1\u2013${verseCount})`,
+        spaced: true,
+        book: parsed.book,
+        chapter: parsed.chapter,
+        verse: parsed.verse,
+      };
+    }
+    return {
+      stage: "complete",
+      ghostSuffix: "",
+      spaced: true,
+      book: parsed.book,
+      chapter: parsed.chapter,
+      verse: parsed.verse,
+      endVerse: parsed.endVerse,
+      parsed,
+    };
+  }
+
+  // 2. Starting a verse range (e.g. "@John 3:16-")
+  const rangeMatch = AT_RANGE_OPEN_REGEX.exec(input);
+  if (rangeMatch) {
+    const [, rawBook, rawChapter, rawVerse] = rangeMatch;
+    const book = matchBookByQuery(rawBook, books);
+    if (!book) return null;
+    const chapter = Number(rawChapter);
+    const verse = Number(rawVerse);
+    if (chapter < 1 || chapter > book.chapter_count || verse < 1) return null;
+    const nextEnd = verse + 1;
+    if (verseCount !== undefined && verseCount > 0 && nextEnd > verseCount) {
+      return {
+        stage: "range",
+        ghostSuffix: `(v 1\u2013${verseCount})`,
+        spaced: true,
+        book,
+        chapter,
+        verse,
+      };
+    }
+    return {
+      stage: "range",
+      ghostSuffix: String(nextEnd),
+      acceptedText: `${input}${nextEnd}`,
+      book,
+      chapter,
+      verse,
+    };
+  }
+
+  // 3. Book + chapter + separator waiting for verse (e.g. "@John 3:" or "@matthew:1:")
+  const verseOpenMatch = AT_VERSE_OPEN_REGEX.exec(input);
+  if (verseOpenMatch) {
+    const [, rawBook, rawChapter] = verseOpenMatch;
+    const book = matchBookByQuery(rawBook, books);
+    if (!book) return null;
+    const chapter = Number(rawChapter);
+    if (chapter < 1 || chapter > book.chapter_count) {
+      return {
+        stage: "verse",
+        ghostSuffix: `(ch 1\u2013${book.chapter_count})`,
+        spaced: true,
+        book,
+        chapter,
+      };
+    }
+    return {
+      stage: "verse",
+      ghostSuffix: "1",
+      acceptedText: `${input}1`,
+      book,
+      chapter,
+    };
+  }
+
+  // 4. Book + chapter typed, waiting for `:verse` (e.g. "@John 3" or "@matthew:1")
+  const chapterMatch = AT_CHAPTER_TYPED_REGEX.exec(input);
+  if (chapterMatch) {
+    const [, rawBook, rawChapter] = chapterMatch;
+    const book = matchBookByQuery(rawBook, books);
+    if (!book) return null;
+    const chapter = Number(rawChapter);
+    if (chapter < 1 || chapter > book.chapter_count) {
+      return {
+        stage: "chapter",
+        ghostSuffix: `(ch 1\u2013${book.chapter_count})`,
+        spaced: true,
+        book,
+        chapter,
+      };
+    }
+    return {
+      stage: "chapter",
+      ghostSuffix: ":1",
+      acceptedText: `${input}:1`,
+      book,
+      chapter,
+    };
+  }
+
+  // 5. Book + space/colon waiting for chapter:verse (e.g. "@John " or "@matthew:")
+  // Skip if the string including the trailing space is a strict prefix of a multi-word book (e.g. "@Song of ")
+  const bookSepMatch = AT_BOOK_SEP_REGEX.exec(input);
+  if (bookSepMatch) {
+    const [, rawBook, sep] = bookSepMatch;
+    const afterAt = input.slice(1).toLowerCase();
+    const isMultiWordPrefix =
+      sep !== ":" &&
+      books.some(
+        (b) =>
+          b.name.toLowerCase().startsWith(afterAt) &&
+          b.name.toLowerCase() !== rawBook.trim().toLowerCase(),
+      );
+    const normRaw = normalizeKey(rawBook);
+    const exactOrAlias =
+      !isMultiWordPrefix &&
+      (Boolean(BOOK_ALIASES[normRaw]) ||
+        books.some(
+          (b) =>
+            normalizeKey(b.name) === normRaw ||
+            normalizeKey(b.abbreviation ?? "") === normRaw,
+        ));
+    const book = matchBookByQuery(rawBook, books);
+    if (book && (sep === ":" || exactOrAlias)) {
+      return {
+        stage: "chapter",
+        ghostSuffix: "1:1",
+        acceptedText: `${input}1:1`,
+        book,
+      };
+    }
+  }
+
+  // 6. Partial book name (e.g. "@m", "@mat", "@1", "@1 ", "@1co", "@jn", "@mathew", "@Song of ")
+  const partialMatch = AT_BOOK_PARTIAL_REGEX.exec(input);
+  if (partialMatch) {
+    const rawQuery = partialMatch[1];
+    if (!rawQuery.trim()) return null;
+
+    const candidates = findMatchingBooks(rawQuery, books);
+    if (candidates.length === 0) return null;
+
+    const idx =
+      ((options?.candidateIndex ?? 0) % candidates.length + candidates.length) %
+      candidates.length;
+    const book = candidates[idx];
+
+    const nameLower = book.name.toLowerCase();
+    const queryLower = rawQuery.toLowerCase();
+
+    if (nameLower.startsWith(queryLower)) {
+      const remainder = book.name.slice(rawQuery.length);
+      if (remainder.length > 0) {
+        return {
+          stage: "book",
+          ghostSuffix: remainder,
+          acceptedText: `@${book.name} `,
+          book,
+          candidateCount: candidates.length,
+        };
+      }
+      // User already typed the full exact book name (e.g. "@john")
+      return {
+        stage: "book",
+        ghostSuffix: " 1:1",
+        acceptedText: `${input} 1:1`,
+        book,
+        candidateCount: candidates.length,
+      };
+    }
+
+    // Alias / shorthand / typo correction (e.g. "@jn" -> "John", "@1cor" -> "1 Corinthians", "@mathew" -> "Matthew")
+    return {
+      stage: "book",
+      ghostSuffix: `\u2192 ${book.name}`,
+      spaced: true,
+      acceptedText: `@${book.name} `,
+      book,
+      candidateCount: candidates.length,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Formats a concise single-line muted verse preview from already-loaded chapter verses.
+ */
+export function formatVersePreview(
+  verses: Verse[],
+  verse: number,
+  endVerse?: number,
+): string | null {
+  if (!verses.length) return null;
+  const upper = endVerse && endVerse > verse ? endVerse : verse;
+  const matched = verses.filter((v) => v.number >= verse && v.number <= upper);
+  if (!matched.length) return null;
+
+  const combined = matched
+    .map((v) => v.text.replace(/\s+/g, " ").trim())
+    .join(" ");
+  if (!combined) return null;
+
+  return `\u2014 "${combined}"`;
 }
