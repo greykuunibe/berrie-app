@@ -157,20 +157,37 @@ export function NoteEditor({
         folderId: meta.folderId,
       });
       if (!child) return;
-      // Restore focus on the parent note and insert the inline Page block
+      // Restore focus on the parent note and place the inline Page block
       useNotesStore.getState().selectNote(note);
-      const inserted = await insertBlockAfter(
-        note.id,
-        afterBlockId ?? activeBlock?.id ?? null,
-        "page",
-        {
-          childNoteId: child.id,
-          title: child.title,
-        },
-      );
+      const targetId = afterBlockId ?? activeBlock?.id ?? null;
+      const latestBlocks = useNotesStore.getState().blocksByNote[note.id] ?? [];
+      const targetBlock = targetId
+        ? latestBlocks.find((b) => b.id === targetId)
+        : undefined;
+      const isTargetEmptyText =
+        targetBlock?.type === "text" &&
+        (typeof targetBlock.content?.text !== "string" ||
+          targetBlock.content.text.trim().length === 0);
+
+      if (isTargetEmptyText && targetBlock) {
+        await updateBlock(targetBlock.id, {
+          type: "page",
+          content: {
+            childNoteId: child.id,
+            title: child.title,
+          },
+        });
+        setActiveBlockId(targetBlock.id);
+        return;
+      }
+
+      const inserted = await insertBlockAfter(note.id, targetId, "page", {
+        childNoteId: child.id,
+        title: child.title,
+      });
       if (inserted) setActiveBlockId(inserted.id);
     },
-    [activeBlock?.id, createNote, insertBlockAfter, meta.folderId, note],
+    [activeBlock?.id, createNote, insertBlockAfter, meta.folderId, note, updateBlock],
   );
 
   const handleOpenSubPage = useCallback(
