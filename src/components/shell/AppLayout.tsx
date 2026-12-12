@@ -33,7 +33,7 @@ function TabContentRenderer({ tab }: { tab: Tab }) {
       );
     case "notes-list":
     case "note":
-      return <Notes />;
+      return <Notes initialNoteId={tab.params.noteId} />;
     default:
       return null;
   }

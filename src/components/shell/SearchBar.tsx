@@ -6,10 +6,13 @@ import { Icon } from "@components/primitives/Icons";
 import { Search, Bible, Note, Clock } from "@Icons";
 import { useSearchStore } from "@/stores/search.store";
 import { useBibleStore } from "@/stores/bible.store";
+import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useRecentStore } from "@/stores/recent.store";
+import { extractBlockPlainText } from "@/lib/note-templates";
 import type { VerseSearchResult } from "@/lib/search.service";
 import type { RecentItem } from "@/stores/recent.store";
+import type { Note as NoteModel } from "@/types";
 
 export function SearchBar({ className }: { className?: string }) {
   const [open, setOpen]       = useState(false);
@@ -25,10 +28,29 @@ export function SearchBar({ className }: { className?: string }) {
   const clearResults = useSearchStore((s) => s.clearResults);
   const openTab      = useTabsStore((s) => s.openTab);
   const recents      = useRecentStore((s) => s.items);
+  const notes        = useNotesStore((s) => s.notes);
+  const blocksByNote = useNotesStore((s) => s.blocksByNote);
+  const createNote   = useNotesStore((s) => s.createNote);
+  const selectNote   = useNotesStore((s) => s.selectNote);
+
   const recentBooks  = useMemo(
     () => recents.filter((r) => r.type === "book").slice(0, 6),
     [recents],
   );
+
+  const matchingNotes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return notes
+      .filter((n) => {
+        if (n.is_deleted) return false;
+        if (n.title.toLowerCase().includes(q)) return true;
+        return (blocksByNote[n.id] ?? []).some((b) =>
+          extractBlockPlainText(b).toLowerCase().includes(q),
+        );
+      })
+      .slice(0, 5);
+  }, [query, notes, blocksByNote]);
 
   useEffect(() => {
     return () => {
@@ -75,7 +97,14 @@ export function SearchBar({ className }: { className?: string }) {
     closeMenu();
   }
 
+  function handleSelectNote(note: NoteModel) {
+    selectNote(note);
+    openTab({ type: "notes-list", label: "Notes", params: {} });
+    closeMenu();
+  }
+
   function handleCreateNote() {
+    void createNote("Untitled", { templateId: "blank" });
     openTab({ type: "notes-list", label: "Notes", params: {} });
     closeMenu();
   }
@@ -101,7 +130,7 @@ export function SearchBar({ className }: { className?: string }) {
     <div ref={wrapperRef} className={`${className ?? ""} ${!open ? "cursor-pointer" : ""}`.trim()} onClick={openMenu}>
       <Input
         icon={Search}
-        placeholder="Search verses…"
+        placeholder="Search verses & notes…"
         value={query}
         onChange={handleChange}
         className={open ? "" : "cursor-pointer"}
@@ -155,6 +184,28 @@ export function SearchBar({ className }: { className?: string }) {
                 </>
               )}
 
+              {/* ── Matching Notes ── */}
+              {query.trim() && matchingNotes.length > 0 && (
+                <>
+                  <div className="flex items-center gap-1.5 px-3 pt-2 pb-1">
+                    <Icon icon={Note} size={11} color="muted" />
+                    <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Notes</span>
+                  </div>
+                  {matchingNotes.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className="flex items-center gap-2.5 w-full px-3 py-2 text-left hover:bg-surface-0 transition-colors rounded-lg"
+                      onClick={(e) => { e.stopPropagation(); handleSelectNote(n); }}
+                    >
+                      <Icon icon={Note} size={14} color="brand" />
+                      <span className="text-sm text-text-primary truncate">{n.title || "Untitled"}</span>
+                    </button>
+                  ))}
+                  {results.length > 0 && <div className="mx-2 my-1 border-t border-border-gray-1" />}
+                </>
+              )}
+
               {/* ── Search results ── */}
               {isSearching && (
                 <div className="flex items-center justify-center py-6">
@@ -176,7 +227,7 @@ export function SearchBar({ className }: { className?: string }) {
                 </button>
               ))}
 
-              {!isSearching && !results.length && query.trim() && (
+              {!isSearching && !results.length && !matchingNotes.length && query.trim() && (
                 <div className="py-6 text-center text-sm text-text-muted">
                   No results for "{query}"
                 </div>

@@ -72,33 +72,33 @@ export function FeatureCover({
           padding: t.pad,
           filter: (size === "sm" || size === "xs")
             ? undefined
-            : "drop-shadow(0px 3px 6px rgba(12,9,8,0.34)) drop-shadow(0px 1px 2px rgba(12,9,8,0.22))",
+            : "drop-shadow(0px 2px 6px rgba(0,0,0,0.05)) drop-shadow(0px 1px 2px rgba(0,0,0,0.04))",
           boxShadow: (size === "sm" || size === "xs")
-            ? "0px 1px 3px rgba(12,9,8,0.3)"
+            ? "0px 1px 2px rgba(0,0,0,0.05)"
             : undefined,
           cursor: onClick ? "pointer" : "default",
-          background: (size === "sm" || size === "xs") ? "var(--color-surface-2)" : "var(--color-surface-1)",
+          background: "var(--color-surface-1)",
         }}
       >
         {/* Inner frame */}
         <div
           className="flex flex-1"
           style={{
-            background: "var(--color-surface-2)",
-            border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-2)`,
+            background: "var(--color-surface-1)",
+            border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
             borderRadius: t.r2,
             padding: t.pad,
-            boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
+            boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
           }}
         >
           {/* Cover surface */}
           <div
             className="relative flex-1 overflow-hidden"
             style={{
-              background: "var(--color-surface-1)",
+              background: "var(--color-surface-0)",
               border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
               borderRadius: t.r3,
-              boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
+              boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
             }}
           >
             {/* Background — shader or plain surface */}
@@ -141,9 +141,9 @@ export function FeatureCover({
         style={{
           width: 29, height: 37,
           borderRadius: 3, padding: 1,
-          background: "var(--color-surface-2)",
-          border: "0.5px solid var(--color-border-gray-2)",
-          boxShadow: "0px 2px 4px rgba(12,9,8,0.3)",
+          background: "var(--color-surface-0)",
+          border: "0.5px solid var(--color-border-gray-1)",
+          boxShadow: "0px 1px 3px rgba(0,0,0,0.05)",
           cursor: onClick ? "pointer" : "default",
           position: "relative",
           overflow: "hidden",
@@ -152,7 +152,7 @@ export function FeatureCover({
         <div style={{ background: "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
           {/* Simulated text lines */}
           {[3.41, 4.91, 6.41].map((top, i) => (
-            <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "var(--color-text-muted)", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
+            <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "var(--color-text-primary)", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
           ))}
         </div>
       </div>
@@ -175,9 +175,9 @@ export function FeatureCover({
       <div
         style={{
           width: n.w, height: n.cardH, flexShrink: 0,
-          background: "var(--color-surface-2)",
-          border: "1px solid var(--color-border-gray-2)",
-          boxShadow: "0px 3px 8px rgba(12,9,8,0.32)",
+          background: "var(--color-surface-1)",
+          border: "1px solid var(--color-border-gray-1)",
+          boxShadow: "0px 2px 6px rgba(0,0,0,0.04)",
           borderRadius: n.r1,
           position: "relative",
         }}
@@ -189,9 +189,9 @@ export function FeatureCover({
           position: "absolute",
           left: n.pad, right: n.pad,
           top: 3, bottom: n.pad + 1,
-          background: "var(--color-surface-1)",
+          background: "var(--color-surface-0)",
           border: "1px solid var(--color-border-gray-1)",
-          boxShadow: "0px 3px 8px rgba(12,9,8,0.32)",
+          boxShadow: "0px 2px 6px rgba(0,0,0,0.04)",
           borderRadius: n.r2,
         }}
       >
@@ -199,9 +199,9 @@ export function FeatureCover({
         <div
           style={{
             position: "absolute", inset: n.pad,
-            background: "var(--color-surface-2)",
-            border: "1px solid var(--color-border-gray-2)",
-            boxShadow: "0px 2px 6px rgba(12,9,8,0.28)",
+            background: "var(--color-surface-1)",
+            border: "1px solid var(--color-border-gray-1)",
+            boxShadow: "0px 1px 4px rgba(0,0,0,0.04)",
             borderRadius: n.r3,
             overflow: "hidden",
           }}
