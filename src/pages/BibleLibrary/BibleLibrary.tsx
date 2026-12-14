@@ -237,12 +237,12 @@ export function BibleLibrary() {
             />
           </div>
         ) : (
-          <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(max(140px,calc((100%-48px)/5)),1fr))]">
+          <div className="flex flex-wrap gap-3">
             {filtered.map((book) => (
               <FeatureCover
                 key={book.id}
                 type="bible"
-                size="lg"
+                size="md"
                 title={book.name}
                 abbreviation={book.abbreviation}
                 surfaceColor={bookCoverColors[book.id] ?? "var(--color-surface-1)"}

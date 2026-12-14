@@ -6,6 +6,7 @@ const FEATURE_SIZE = {
   sm: { w: 110, h: 140, r1: 10, r2: 8, r3: 6, pad: 2 },
   xs: { w: 64, h: 82, r1: 6, r2: 5, r3: 3, pad: 1 },
 } as const;
+type FeatureCoverSize = keyof typeof FEATURE_SIZE;
 
 const BIBLE = {
   lg: { fs: 52, titleBottom: 60 },
@@ -25,7 +26,7 @@ import { Favorite } from "@Icons";
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-const TITLE_MAX_LEN: Record<string, number> = { sm: 4, md: 7, lg: 10, fluid: 8 };
+const TITLE_MAX_LEN: Record<FeatureCoverSize, number> = { xs: 2, sm: 4, md: 7, lg: 10 };
 
 export interface FeatureCoverProps {
   type?: "bible" | "note";
@@ -36,8 +37,8 @@ export interface FeatureCoverProps {
   subtitle?: string;
   /** Text snippet shown on note covers in the notes gallery */
   preview?: string;
-  /** Fixed shared size. Omit for a fluid bible cover (fills its parent). */
-  size?: "lg" | "md" | "sm" | "xs";
+  /** Shared fixed size. Defaults to lg for both variants. */
+  size?: FeatureCoverSize;
   /** Optional custom surface tint for the cover page (e.g. from context menu Color picker) */
   surfaceColor?: string;
   /** Shows a subtle favorite star badge on the cover */
@@ -58,20 +59,19 @@ export function FeatureCover({
   onClick,
   onContextMenu,
 }: FeatureCoverProps) {
+  const coverSize = size ?? "lg";
+  const dimensions = FEATURE_SIZE[coverSize];
+  const coverStyle: React.CSSProperties = {
+    width: dimensions.w,
+    height: dimensions.h,
+  };
 
   // ── Bible cover ─────────────────────────────────────────────────────────────
 
   if (type === "bible") {
-    const t = size ? FEATURE_SIZE[size] : FEATURE_SIZE.lg;
-    const bibleTitle = BIBLE[size ?? "lg"];
-    const sizeKey = size ?? "fluid";
-    const displayTitle = abbreviation && title.length > TITLE_MAX_LEN[sizeKey] ? abbreviation : title;
-
-    // Sized covers share the note dimensions. Omit size for fluid-width mode.
-    const outerStyle: React.CSSProperties =
-      size === "lg" ? { width: "100%", maxWidth: t.w, height: t.h } :
-      size ? { width: t.w, height: t.h } :
-      { width: "100%", aspectRatio: `${t.w} / ${t.h}` };
+    const t = dimensions;
+    const bibleTitle = BIBLE[coverSize];
+    const displayTitle = abbreviation && title.length > TITLE_MAX_LEN[coverSize] ? abbreviation : title;
 
     const Tag = onClick ? "button" : "div";
 
@@ -82,7 +82,7 @@ export function FeatureCover({
         onContextMenu={onContextMenu}
         className={`relative flex shrink-0 ${onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : ""}`}
         style={{
-          ...outerStyle,
+          ...coverStyle,
           borderRadius: t.r1,
           border: "1px solid var(--color-border-gray-1)",
           padding: t.pad,
@@ -131,12 +131,10 @@ export function FeatureCover({
               className="absolute left-1/2 -translate-x-1/2 text-center select-none overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
               style={{
                 bottom: bibleTitle.titleBottom,
-                fontSize: size ? bibleTitle.fs : undefined,
+                fontSize: bibleTitle.fs,
                 fontFamily: "'Alter Bridge', serif",
                 fontWeight: 400,
                 maxWidth: "90%",
-                // Fluid mode: scale with container via viewport unit approximation
-                ...(size ? {} : { fontSize: "clamp(20px, 15%, 64px)" }),
               }}
             >
               {displayTitle}
@@ -149,8 +147,8 @@ export function FeatureCover({
 
   // ── Note page cover ─────────────────────────────────────────────────────────
 
-  const noteSize = size === "md" ? "md" : size === "sm" ? "sm" : "lg";
-  const n = { ...FEATURE_SIZE[size ?? "lg"], ...NOTE[noteSize] };
+  const noteSize = coverSize === "xs" ? "sm" : coverSize;
+  const n = { ...dimensions, ...NOTE[noteSize] };
 
   // ExtraSmall: ultra-minimal representation (lines only, no real content)
   if (size === "xs") {
@@ -159,7 +157,7 @@ export function FeatureCover({
         onClick={onClick}
         onContextMenu={onContextMenu}
         style={{
-          width: n.w, height: n.h,
+          ...coverStyle,
           borderRadius: n.r1, padding: n.pad,
           background: "var(--color-surface-1)",
           border: "0.5px solid var(--color-border-gray-1)",
@@ -185,7 +183,7 @@ export function FeatureCover({
       onClick={onClick}
       onContextMenu={onContextMenu}
       style={{
-        width: n.w, height: n.h,
+        ...coverStyle,
         position: "relative",
         display: "flex", alignItems: "flex-end",
         borderRadius: n.r1,
