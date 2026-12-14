@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { Icon } from "@components/primitives/Icons";
 import { MenuItem } from "@components/primitives/MenuItem";
@@ -21,10 +20,6 @@ export function NavBreadcrumb() {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const readerRowRef = useRef<HTMLButtonElement>(null);
-
-  const location = useLocation();
-  const routerNavigate = useNavigate();
-  const isSettingsRoute = location.pathname.startsWith("/app/settings");
 
   const { tabs, activeTabId, openTab, activateTab } = useTabsStore();
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
@@ -49,14 +44,12 @@ export function NavBreadcrumb() {
 
   function navigate(id: string) {
     activateTab(id);
-    if (isSettingsRoute) routerNavigate("/app");
     setOpen(false);
     setSubmenuOpen(false);
   }
 
   function navigateTo(descriptor: TabDescriptor) {
     openTab(descriptor);
-    if (isSettingsRoute) routerNavigate("/app");
     setOpen(false);
     setSubmenuOpen(false);
   }
@@ -75,8 +68,7 @@ export function NavBreadcrumb() {
         className="flex items-center rounded-full gap-1 text-sm font-semibold text-text-primary hover:opacity-70 transition-opacity cursor-pointer select-none"
       >
         <span>
-          {isSettingsRoute ? "Settings"
-            : activeTab?.type === "reader" ? "Reader"
+          {activeTab?.type === "reader" ? "Reader"
             : activeTab?.type === "bible-library" ? "Bible"
             : activeTab?.type === "notes-list" || activeTab?.type === "note" ? "Notes"
             : (activeTab?.label ?? "—")}
@@ -104,7 +96,7 @@ export function NavBreadcrumb() {
               <MenuItem
                 key={item.label}
                 label={item.label}
-                selected={!isSettingsRoute && activeTab?.type === item.descriptor.type}
+                selected={activeTab?.type === item.descriptor.type}
                 onClick={() => navigateTo(item.descriptor)}
               />
             ))}

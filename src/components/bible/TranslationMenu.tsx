@@ -20,7 +20,9 @@ export function TranslationMenu() {
   const activeTranslation = useBibleStore((s) => s.activeTranslation);
   const setActiveTranslation = useBibleStore((s) => s.setActiveTranslation);
   const localTranslationIds = useResourcesStore((s) => s.localTranslationIds);
+  const downloadProgressMap = useResourcesStore((s) => s.downloadProgress);
   const downloadTranslation = useResourcesStore((s) => s.downloadTranslation);
+  const pauseDownload = useResourcesStore((s) => s.pauseDownload);
   const removeTranslation = useResourcesStore((s) => s.removeTranslation);
 
   const sorted = [
@@ -31,12 +33,24 @@ export function TranslationMenu() {
   const hidden = sorted.slice(MENU_MAX);
 
   function toVersionItem(t: typeof translations[number]) {
+    const progress = downloadProgressMap[`translation:${t.id}`];
+    const downloadStatus = progress
+      ? progress.paused
+        ? ("paused" as const)
+        : ("downloading" as const)
+      : ("idle" as const);
     return {
       id: t.id,
       abbr: t.abbreviation,
       title: t.title,
-      subtitle: t.license ?? undefined,
+      subtitle: progress
+        ? progress.paused
+          ? `Paused · ${progress.percent}%`
+          : `Downloading · ${progress.percent}%`
+        : (t.license ?? undefined),
       isLocal: localTranslationIds.includes(t.id),
+      downloadStatus,
+      downloadProgress: progress?.percent ?? 0,
     };
   }
 
@@ -88,8 +102,10 @@ export function TranslationMenu() {
               versions={visible.map(toVersionItem)}
               selectedId={activeTranslation?.id ?? null}
               onSelect={selectById}
-              onDownload={(id) => downloadTranslation(Number(id))}
-              onRemove={(id) => removeTranslation(Number(id))}
+              onDownload={(id) => void downloadTranslation(Number(id))}
+              onPause={(id) => pauseDownload(`translation:${Number(id)}`)}
+              onResume={(id) => void downloadTranslation(Number(id))}
+              onRemove={(id) => void removeTranslation(Number(id))}
               footer={hidden.length > 0 ? <MenuItem label="More..." onClick={handleMore} /> : undefined}
               className="w-85 p-1"
             />
@@ -103,8 +119,10 @@ export function TranslationMenu() {
                 versions={hidden.map(toVersionItem)}
                 selectedId={activeTranslation?.id ?? null}
                 onSelect={selectById}
-                onDownload={(id) => downloadTranslation(Number(id))}
-                onRemove={(id) => removeTranslation(Number(id))}
+                onDownload={(id) => void downloadTranslation(Number(id))}
+                onPause={(id) => pauseDownload(`translation:${Number(id)}`)}
+                onResume={(id) => void downloadTranslation(Number(id))}
+                onRemove={(id) => void removeTranslation(Number(id))}
                 className="w-85 p-1"
               />
             </div>

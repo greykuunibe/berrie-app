@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ResourceCard } from "@components/primitives";
+import { ResourceCard, type ResourceDownloadStatus } from "@components/primitives";
 
 export interface BibleVersionItem {
   id: string | number;
@@ -7,6 +7,8 @@ export interface BibleVersionItem {
   title: string;
   subtitle?: string;
   isLocal?: boolean;
+  downloadStatus?: ResourceDownloadStatus;
+  downloadProgress?: number;
 }
 
 export interface BibleVersionMenuProps {
@@ -14,6 +16,8 @@ export interface BibleVersionMenuProps {
   selectedId?: string | number | null;
   onSelect?: (id: string | number) => void;
   onDownload?: (id: string | number) => void;
+  onPause?: (id: string | number) => void;
+  onResume?: (id: string | number) => void;
   onRemove?: (id: string | number) => void;
   onMoreInfo?: (id: string | number) => void;
   onDelete?: (id: string | number) => void;
@@ -36,6 +40,8 @@ export function BibleVersionMenu({
   selectedId = "bsb",
   onSelect,
   onDownload,
+  onPause,
+  onResume,
   onRemove,
   onMoreInfo,
   onDelete,
@@ -60,8 +66,12 @@ export function BibleVersionMenu({
           subtitle={v.subtitle}
           isSelected={v.id === selectedId}
           isLocal={v.isLocal}
+          downloadStatus={v.downloadStatus}
+          downloadProgress={v.downloadProgress}
           onSelect={() => onSelect?.(v.id)}
           onDownload={() => onDownload?.(v.id)}
+          onPause={() => onPause?.(v.id)}
+          onResume={() => onResume?.(v.id)}
           onRemove={() => onRemove?.(v.id)}
           onMoreInfo={() => onMoreInfo?.(v.id)}
           onDelete={() => onDelete?.(v.id)}

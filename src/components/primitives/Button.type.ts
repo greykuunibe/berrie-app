@@ -22,6 +22,7 @@ export interface ButtonProps extends HTMLMotionProps<"button"> {
   iconPosition?: ButtonIconPosition;
   iconColor?: IconColor;
   iconSize?: number;
+  iconClassName?: string;
 
   state?: ButtonStates;
   onAction?: () => Promise<void>;

@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
   Button,
   EmptyState,
   Icon,
   Input,
-  MenuDivider,
   MenuItem,
   ResourceCard,
   ToggleGroup,
 } from "@components/primitives";
 import {
   Bible,
-  Check,
-  ChevronLeft,
   Cloud,
   Copy,
   Delete,
@@ -33,8 +32,7 @@ import {
 } from "@/hooks/useCurrentUser";
 import { useBibleStore } from "@/stores/bible.store";
 import { useResourcesStore } from "@/stores/resources.store";
-import { useNotesStore } from "@/stores/notes.store";
-import { useTabsStore } from "@/stores/tabs.store";
+import { useUIStore, type SettingsDialogSection } from "@/stores/ui.store";
 import { supabase } from "@/lib/supabase";
 import {
   formatBytes,
@@ -43,38 +41,8 @@ import {
 } from "@/lib/offline.service";
 import { toast } from "@/lib/toast";
 
-type SettingsSection = "profile" | "storage" | "downloads" | "sync" | "support";
-
-const VALID_SECTIONS: SettingsSection[] = [
-  "profile",
-  "storage",
-  "downloads",
-  "sync",
-  "support",
-];
-
 const APP_VERSION = "1.0.0";
 const SUPPORT_EMAIL = "support@berrie.app";
-
-function parseSection(raw: string | null): SettingsSection {
-  if (raw && VALID_SECTIONS.includes(raw as SettingsSection)) {
-    return raw as SettingsSection;
-  }
-  return "profile";
-}
-
-function formatRelativeDate(iso: string | null | undefined): string {
-  if (!iso) return "Never";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Unknown";
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 function commentaryAbbr(name: string): string {
   const words = name
@@ -94,7 +62,7 @@ function commentaryAbbr(name: string): string {
 
 // ── Profile Section ──────────────────────────────────────────────────────────
 
-function ProfileSection() {
+function ProfileSection({ onClose }: { onClose: () => void }) {
   const { user, displayName } = useCurrentUser();
   const initials = useUserInitials();
   const navigate = useNavigate();
@@ -135,32 +103,33 @@ function ProfileSection() {
   async function handleSignOut() {
     await supabase.auth.signOut();
     toast.info("Signed out");
+    onClose();
     navigate("/auth", { replace: true });
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold text-text-primary">Profile</h1>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold text-text-primary">Profile</h2>
         <p className="text-sm text-text-muted">
           Manage your personal details and account session.
         </p>
       </div>
 
       {/* Identity summary */}
-      <div className="flex items-center gap-4 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <div className="flex items-center justify-center w-14 h-14 rounded-full bg-surface-2 border border-border-gray-1 shrink-0">
+      <div className="flex items-center gap-4 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+        <div className="flex items-center justify-center w-12 h-12 rounded-full bg-surface-2 border border-border-gray-1 shrink-0">
           {initials ? (
-            <span className="text-lg font-semibold text-text-primary">{initials}</span>
+            <span className="text-base font-semibold text-text-primary">{initials}</span>
           ) : (
-            <Icon icon={Profile} size={22} color="muted" />
+            <Icon icon={Profile} size={20} color="muted" />
           )}
         </div>
         <div className="flex flex-col min-w-0 flex-1">
-          <span className="text-base font-medium text-text-primary truncate">
+          <span className="text-sm font-medium text-text-primary truncate">
             {displayName || "Berrie Reader"}
           </span>
-          <span className="text-sm text-text-muted truncate">
+          <span className="text-xs text-text-muted truncate">
             {user?.email ?? "Signed in"}
           </span>
           {user?.created_at && (
@@ -178,9 +147,9 @@ function ProfileSection() {
       {/* Edit name form */}
       <form
         onSubmit={(e) => void handleSave(e)}
-        className="flex flex-col gap-4 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow"
+        className="flex flex-col gap-4 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow"
       >
-        <h2 className="text-sm font-medium text-text-primary">Display name</h2>
+        <h3 className="text-sm font-medium text-text-primary">Display name</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
             label="First name"
@@ -196,7 +165,7 @@ function ProfileSection() {
             onChange={(e) => setLastName(e.target.value)}
           />
         </div>
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex items-center justify-end gap-2">
           <Button
             type="submit"
             variant="brand"
@@ -209,9 +178,9 @@ function ProfileSection() {
       </form>
 
       {/* Account details */}
-      <div className="flex flex-col gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <h2 className="text-sm font-medium text-text-primary">Account</h2>
-        <div className="flex items-center justify-between gap-3 py-2 border-b border-border-gray-0">
+      <div className="flex flex-col gap-3 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+        <h3 className="text-sm font-medium text-text-primary">Account</h3>
+        <div className="flex items-center justify-between gap-3 py-1.5 border-b border-border-gray-0">
           <div className="flex flex-col min-w-0">
             <span className="text-xs text-text-muted">Email address</span>
             <span className="text-sm text-text-primary truncate">
@@ -250,7 +219,7 @@ function ProfileSection() {
             iconSize={15}
             iconColor="danger"
             onClick={() => void handleSignOut()}
-            className="text-danger"
+            className="text-danger shrink-0"
           >
             Sign out
           </Button>
@@ -275,16 +244,19 @@ function StorageSection({
   const clearMemoryCaches = useResourcesStore((s) => s.clearMemoryCaches);
 
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const refreshBreakdown = useCallback(async () => {
-    setLoading(true);
+    setRefreshing(true);
     try {
-      const next = await getStorageBreakdown();
+      const [next] = await Promise.all([
+        getStorageBreakdown(),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
       setBreakdown(next);
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -303,10 +275,10 @@ function StorageSection({
     totalBytes > 0 ? Math.max(part > 0 ? 4 : 0, Math.round((part / totalBytes) * 100)) : 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold text-text-primary">Storage</h1>
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-lg font-semibold text-text-primary">Storage</h2>
           <p className="text-sm text-text-muted">
             Inspect offline Bible data, notes cache, and free up device space.
           </p>
@@ -317,7 +289,8 @@ function StorageSection({
           icon={Sync}
           iconSize={15}
           iconColor="muted"
-          isDisabled={loading}
+          iconClassName={refreshing ? "animate-spin" : undefined}
+          isDisabled={refreshing}
           onClick={() => void refreshBreakdown()}
         >
           Refresh
@@ -325,11 +298,11 @@ function StorageSection({
       </div>
 
       {/* Overview card */}
-      <div className="flex flex-col gap-4 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+      <div className="flex flex-col gap-3.5 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-sm font-medium text-text-primary">Local storage used</span>
-          <span className="text-lg font-semibold text-text-primary tabular-nums">
-            {loading && !breakdown ? "Calculating…" : formatBytes(totalBytes)}
+          <span className="text-base font-semibold text-text-primary tabular-nums">
+            {!breakdown ? "Calculating…" : formatBytes(totalBytes)}
           </span>
         </div>
 
@@ -359,7 +332,7 @@ function StorageSection({
         </div>
 
         {/* Category breakdown */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div className="flex flex-col gap-0.5 p-3 rounded-xl bg-surface-0 border border-border-gray-1">
             <span className="flex items-center gap-1.5 text-xs text-text-muted">
               <span className="w-2 h-2 rounded-full bg-[#3b8af7]" />
@@ -400,9 +373,9 @@ function StorageSection({
       </div>
 
       {/* Downloaded items list */}
-      <div className="flex flex-col gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+      <div className="flex flex-col gap-3 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-text-primary">Downloaded offline content</h2>
+          <h3 className="text-sm font-medium text-text-primary">Downloaded offline content</h3>
           <Button variant="ghost" size="sm" onClick={onGoToDownloads}>
             Manage downloads
           </Button>
@@ -425,7 +398,7 @@ function StorageSection({
             {breakdown?.translations.map((t) => (
               <div
                 key={`t-${t.id}`}
-                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-surface-0 border border-border-gray-1"
+                className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-0 border border-border-gray-1"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="flex items-center justify-center w-9 h-9 rounded-lg bg-surface-1 border border-border-gray-1 text-xs font-medium text-text-primary shrink-0">
@@ -447,7 +420,7 @@ function StorageSection({
                   iconSize={15}
                   iconColor="danger"
                   onClick={() => void removeTranslation(t.id)}
-                  className="text-danger"
+                  className="text-danger shrink-0"
                 >
                   Remove
                 </Button>
@@ -457,7 +430,7 @@ function StorageSection({
             {breakdown?.commentaries.map((c) => (
               <div
                 key={`c-${c.id}`}
-                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-surface-0 border border-border-gray-1"
+                className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-0 border border-border-gray-1"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="flex items-center justify-center w-9 h-9 rounded-lg bg-surface-1 border border-border-gray-1 text-xs font-medium text-text-muted shrink-0">
@@ -479,7 +452,7 @@ function StorageSection({
                   iconSize={15}
                   iconColor="danger"
                   onClick={() => void removeCommentary(c.id)}
-                  className="text-danger"
+                  className="text-danger shrink-0"
                 >
                   Remove
                 </Button>
@@ -490,17 +463,17 @@ function StorageSection({
       </div>
 
       {/* Maintenance actions */}
-      <div className="flex flex-col gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <h2 className="text-sm font-medium text-text-primary">Maintenance</h2>
+      <div className="flex flex-col gap-3 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+        <h3 className="text-sm font-medium text-text-primary">Maintenance</h3>
 
-        <div className="flex items-center justify-between gap-3 py-2 border-b border-border-gray-0">
+        <div className="flex items-center justify-between gap-3 py-1.5 border-b border-border-gray-0">
           <div className="flex flex-col">
             <span className="text-sm text-text-primary">Clear session reading cache</span>
             <span className="text-xs text-text-muted">
               Clears temporary in-memory chapter caches. Keeps offline downloads and notes intact.
             </span>
           </div>
-          <Button variant="primary" size="sm" onClick={clearMemoryCaches}>
+          <Button variant="primary" size="sm" onClick={clearMemoryCaches} className="shrink-0">
             Clear cache
           </Button>
         </div>
@@ -533,7 +506,7 @@ function StorageSection({
                   void clearAllDownloads().then(() => refreshBreakdown());
                 }}
               >
-                Confirm remove
+                Confirm
               </Button>
             </div>
           ) : (
@@ -548,7 +521,7 @@ function StorageSection({
                 (breakdown?.commentaries.length ?? 0) === 0
               }
               onClick={() => setConfirmClearAll(true)}
-              className="text-danger"
+              className="text-danger shrink-0"
             >
               Remove all
             </Button>
@@ -583,7 +556,7 @@ function DownloadsSection() {
   const removeTranslation = useResourcesStore((s) => s.removeTranslation);
   const downloadCommentary = useResourcesStore((s) => s.downloadCommentary);
   const removeCommentary = useResourcesStore((s) => s.removeCommentary);
-  const cancelDownload = useResourcesStore((s) => s.cancelDownload);
+  const pauseDownload = useResourcesStore((s) => s.pauseDownload);
 
   useEffect(() => {
     void hydrateOfflineDownloads();
@@ -598,12 +571,12 @@ function DownloadsSection() {
   ]);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold text-text-primary">Downloads</h1>
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-lg font-semibold text-text-primary">Downloads</h2>
           <p className="text-sm text-text-muted">
-            Save Bible translations and commentaries on this device for instant, offline study.
+            Save Bible translations and commentaries on this device for offline study.
           </p>
         </div>
 
@@ -619,7 +592,7 @@ function DownloadsSection() {
       </div>
 
       {tab === "translations" && (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {translations.length === 0 ? (
             <EmptyState
               icon={Bible}
@@ -632,83 +605,45 @@ function DownloadsSection() {
               const progress = downloadProgress[key];
               const meta = downloadedTranslations[t.id];
               const isLocal = localTranslationIds.includes(t.id);
+              const downloadStatus = progress
+                ? progress.paused
+                  ? ("paused" as const)
+                  : ("downloading" as const)
+                : ("idle" as const);
 
               const subtitle = progress
-                ? progress.phase === "preparing"
-                  ? "Preparing chapters…"
-                  : progress.phase === "saving"
-                    ? "Finalizing offline storage…"
-                    : `Downloading… ${progress.percent}% (${progress.completed}/${progress.total} chapters)`
+                ? progress.paused
+                  ? `Paused · ${progress.percent}% (${progress.completed}/${progress.total} chapters)`
+                  : progress.phase === "preparing"
+                    ? "Preparing chapters…"
+                    : progress.phase === "saving"
+                      ? "Finalizing offline storage…"
+                      : `Downloading… ${progress.percent}% (${progress.completed}/${progress.total} chapters)`
                 : meta
                   ? `Downloaded · ${meta.verseCount.toLocaleString()} verses · ${formatBytes(meta.byteSize)}`
                   : `${t.license ?? "Public Domain"} · Cloud only`;
 
               return (
-                <div key={t.id} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <ResourceCard
-                        variant="elevated"
-                        abbr={t.abbreviation}
-                        title={t.title}
-                        subtitle={subtitle}
-                        isSelected={activeTranslation?.id === t.id}
-                        isLocal={isLocal}
-                        onSelect={() => {
-                          setActiveTranslation(t);
-                          toast.success(`Switched active translation to ${t.abbreviation}`);
-                        }}
-                        onDownload={() => void downloadTranslation(t.id)}
-                        onRemove={() => void removeTranslation(t.id)}
-                      />
-                    </div>
-                    {progress ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={XMark}
-                        iconSize={14}
-                        iconColor="muted"
-                        onClick={() => cancelDownload(key)}
-                      >
-                        Cancel
-                      </Button>
-                    ) : isLocal ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={Delete}
-                        iconSize={14}
-                        iconColor="danger"
-                        onClick={() => void removeTranslation(t.id)}
-                        className="text-danger shrink-0"
-                      >
-                        Remove
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={Download}
-                        iconSize={14}
-                        iconColor="muted"
-                        onClick={() => void downloadTranslation(t.id)}
-                        className="shrink-0"
-                      >
-                        Download
-                      </Button>
-                    )}
-                  </div>
-
-                  {progress && (
-                    <div className="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden px-0.5">
-                      <div
-                        className="h-full rounded-full bg-[#3b8af7] transition-all duration-150"
-                        style={{ width: `${Math.max(4, progress.percent)}%` }}
-                      />
-                    </div>
-                  )}
-                </div>
+                <ResourceCard
+                  key={t.id}
+                  variant="elevated"
+                  abbr={t.abbreviation}
+                  title={t.title}
+                  subtitle={subtitle}
+                  isSelected={activeTranslation?.id === t.id}
+                  isLocal={isLocal}
+                  downloadStatus={downloadStatus}
+                  downloadProgress={progress?.percent ?? 0}
+                  onSelect={() => {
+                    setActiveTranslation(t);
+                    toast.success(`Switched active translation to ${t.abbreviation}`);
+                  }}
+                  onDownload={() => void downloadTranslation(t.id)}
+                  onPause={() => pauseDownload(key)}
+                  onResume={() => void downloadTranslation(t.id)}
+                  onRemove={() => void removeTranslation(t.id)}
+                  onDelete={() => void removeTranslation(t.id)}
+                />
               );
             })
           )}
@@ -716,7 +651,7 @@ function DownloadsSection() {
       )}
 
       {tab === "commentaries" && (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {commentaries.length === 0 ? (
             <EmptyState
               icon={Cloud}
@@ -729,217 +664,48 @@ function DownloadsSection() {
               const progress = downloadProgress[key];
               const meta = downloadedCommentaries[c.id];
               const isLocal = localCommentaryIds.includes(c.id);
+              const downloadStatus = progress
+                ? progress.paused
+                  ? ("paused" as const)
+                  : ("downloading" as const)
+                : ("idle" as const);
 
               const subtitle = progress
-                ? progress.phase === "saving"
-                  ? "Saving commentary entries…"
-                  : `Downloading… ${progress.percent}% (${progress.completed.toLocaleString()} entries)`
+                ? progress.paused
+                  ? `Paused · ${progress.percent}% (${progress.completed.toLocaleString()} entries)`
+                  : progress.phase === "saving"
+                    ? "Saving commentary entries…"
+                    : `Downloading… ${progress.percent}% (${progress.completed.toLocaleString()} entries)`
                 : meta
                   ? `Downloaded · ${meta.entryCount.toLocaleString()} entries · ${formatBytes(meta.byteSize)}`
                   : `${c.author ?? "Study Commentary"} · Cloud only`;
 
               return (
-                <div key={c.id} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <ResourceCard
-                        variant="elevated"
-                        abbr={commentaryAbbr(c.name)}
-                        title={c.name}
-                        subtitle={subtitle}
-                        isSelected={activeCommentaryId === c.id}
-                        isLocal={isLocal}
-                        onSelect={() => {
-                          setActiveCommentary(c.id);
-                          toast.success(`Selected ${c.name}`);
-                        }}
-                        onDownload={() => void downloadCommentary(c.id)}
-                        onRemove={() => void removeCommentary(c.id)}
-                      />
-                    </div>
-                    {progress ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={XMark}
-                        iconSize={14}
-                        iconColor="muted"
-                        onClick={() => cancelDownload(key)}
-                      >
-                        Cancel
-                      </Button>
-                    ) : isLocal ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={Delete}
-                        iconSize={14}
-                        iconColor="danger"
-                        onClick={() => void removeCommentary(c.id)}
-                        className="text-danger shrink-0"
-                      >
-                        Remove
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={Download}
-                        iconSize={14}
-                        iconColor="muted"
-                        onClick={() => void downloadCommentary(c.id)}
-                        className="shrink-0"
-                      >
-                        Download
-                      </Button>
-                    )}
-                  </div>
-
-                  {progress && (
-                    <div className="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#3b8af7] transition-all duration-150"
-                        style={{ width: `${Math.max(4, progress.percent)}%` }}
-                      />
-                    </div>
-                  )}
-                </div>
+                <ResourceCard
+                  key={c.id}
+                  variant="elevated"
+                  abbr={commentaryAbbr(c.name)}
+                  title={c.name}
+                  subtitle={subtitle}
+                  isSelected={activeCommentaryId === c.id}
+                  isLocal={isLocal}
+                  downloadStatus={downloadStatus}
+                  downloadProgress={progress?.percent ?? 0}
+                  onSelect={() => {
+                    setActiveCommentary(c.id);
+                    toast.success(`Selected ${c.name}`);
+                  }}
+                  onDownload={() => void downloadCommentary(c.id)}
+                  onPause={() => pauseDownload(key)}
+                  onResume={() => void downloadCommentary(c.id)}
+                  onRemove={() => void removeCommentary(c.id)}
+                  onDelete={() => void removeCommentary(c.id)}
+                />
               );
             })
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Sync Section ─────────────────────────────────────────────────────────────
-
-function SyncSection() {
-  const { user } = useCurrentUser();
-  const notes = useNotesStore((s) => s.notes);
-  const blocksByNote = useNotesStore((s) => s.blocksByNote);
-  const isSyncing = useNotesStore((s) => s.isSyncing);
-  const lastSyncedAt = useNotesStore((s) => s.lastSyncedAt);
-  const syncError = useNotesStore((s) => s.syncError);
-  const syncNow = useNotesStore((s) => s.syncNow);
-
-  const [online, setOnline] = useState(
-    typeof navigator !== "undefined" ? navigator.onLine : true,
-  );
-
-  useEffect(() => {
-    const onOnline = () => setOnline(true);
-    const onOffline = () => setOnline(false);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-    };
-  }, []);
-
-  const activeNotesCount = useMemo(
-    () => notes.filter((n) => !n.is_deleted).length,
-    [notes],
-  );
-  const totalBlocksCount = useMemo(
-    () => Object.values(blocksByNote).reduce((acc, list) => acc + list.length, 0),
-    [blocksByNote],
-  );
-
-  async function handleSyncNow() {
-    const ok = await syncNow();
-    if (ok) toast.success("All notes synced with cloud");
-    else toast.error("Could not complete cloud sync");
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold text-text-primary">Cloud Sync</h1>
-          <p className="text-sm text-text-muted">
-            Your notes, verse highlights, and margin notes sync automatically with your account.
-          </p>
-        </div>
-
-        <Button
-          variant="brand"
-          size="sm"
-          icon={Sync}
-          iconSize={15}
-          isDisabled={isSyncing || !online}
-          onClick={() => void handleSyncNow()}
-        >
-          {isSyncing ? "Syncing…" : "Sync now"}
-        </Button>
-      </div>
-
-      {/* Connection status card */}
-      <div className="flex flex-col gap-4 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                online ? "bg-success" : "bg-warning"
-              }`}
-            />
-            <span className="text-sm font-medium text-text-primary">
-              {online ? "Connected to Berrie Cloud" : "Offline mode"}
-            </span>
-          </div>
-          <span className="text-xs text-text-muted">
-            Last synced: {formatRelativeDate(lastSyncedAt)}
-          </span>
-        </div>
-
-        {syncError && (
-          <div className="px-3 py-2 rounded-lg bg-danger-surface text-xs text-danger">
-            {syncError}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="flex flex-col gap-0.5 p-3 rounded-xl bg-surface-0 border border-border-gray-1">
-            <span className="text-xs text-text-muted">Signed-in account</span>
-            <span className="text-sm font-medium text-text-primary truncate">
-              {user?.email ?? "—"}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5 p-3 rounded-xl bg-surface-0 border border-border-gray-1">
-            <span className="text-xs text-text-muted">Synced notes</span>
-            <span className="text-sm font-medium text-text-primary tabular-nums">
-              {activeNotesCount}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5 p-3 rounded-xl bg-surface-0 border border-border-gray-1">
-            <span className="text-xs text-text-muted">Note blocks cached</span>
-            <span className="text-sm font-medium text-text-primary tabular-nums">
-              {totalBlocksCount}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* What syncs overview */}
-      <div className="flex flex-col gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <h2 className="text-sm font-medium text-text-primary">What stays in sync</h2>
-        <div className="flex flex-col gap-2 text-sm text-text-muted">
-          <div className="flex items-center gap-2">
-            <Icon icon={Check} size={15} color="brand" />
-            <span>Study notes, sub-pages, and block content</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Icon icon={Check} size={15} color="brand" />
-            <span>Bible verse highlights and inline margin notes</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Icon icon={Check} size={15} color="brand" />
-            <span>Profile name and account preferences</span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -979,18 +745,18 @@ function SupportSection() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold text-text-primary">Support</h1>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold text-text-primary">Support</h2>
         <p className="text-sm text-text-muted">
           Keyboard shortcuts, diagnostics, and ways to reach the Berrie team.
         </p>
       </div>
 
       {/* Contact card */}
-      <div className="flex flex-col gap-4 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+      <div className="flex flex-col gap-3.5 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
         <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-medium text-text-primary">Need help or found a bug?</h2>
+          <h3 className="text-sm font-medium text-text-primary">Need help or found a bug?</h3>
           <p className="text-sm text-text-muted">
             Email us anytime at{" "}
             <span className="text-text-primary font-medium">{SUPPORT_EMAIL}</span> and include
@@ -1031,13 +797,13 @@ function SupportSection() {
       </div>
 
       {/* Keyboard shortcuts */}
-      <div className="flex flex-col gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
-        <h2 className="text-sm font-medium text-text-primary">Keyboard shortcuts</h2>
+      <div className="flex flex-col gap-2.5 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+        <h3 className="text-sm font-medium text-text-primary">Keyboard shortcuts</h3>
         <div className="flex flex-col divide-y divide-border-gray-0">
           {SHORTCUTS.map((row) => (
             <div
               key={row.keys}
-              className="flex items-center justify-between gap-4 py-2.5 text-sm"
+              className="flex items-center justify-between gap-4 py-2 text-sm"
             >
               <span className="text-text-muted">{row.action}</span>
               <kbd className="px-2 py-0.5 rounded-md bg-surface-0 border border-border-gray-1 text-xs font-mono text-text-primary shrink-0">
@@ -1049,7 +815,7 @@ function SupportSection() {
       </div>
 
       {/* App diagnostics */}
-      <div className="flex items-center justify-between gap-3 p-5 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
+      <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow">
         <div className="flex flex-col gap-0.5">
           <span className="text-sm font-medium text-text-primary">
             Berrie v{APP_VERSION} · {platform}
@@ -1073,110 +839,112 @@ function SupportSection() {
   );
 }
 
-// ── Settings Shell ───────────────────────────────────────────────────────────
+// ── Settings Modal Dialog ────────────────────────────────────────────────────
 
-export function Settings() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const openTab = useTabsStore((s) => s.openTab);
+const SIDEBAR_ITEMS: Array<{
+  section: SettingsDialogSection;
+  label: string;
+  icon: typeof Profile;
+}> = [
+  { section: "profile", label: "Profile", icon: Profile },
+  { section: "storage", label: "Storage", icon: Storage },
+  { section: "downloads", label: "Downloads", icon: Download },
+  { section: "support", label: "Support", icon: Mail },
+];
 
-  const section = parseSection(searchParams.get("section"));
+export function SettingsDialog() {
+  const open = useUIStore((s) => s.settingsDialogOpen);
+  const section = useUIStore((s) => s.settingsDialogSection);
+  const openSettingsDialog = useUIStore((s) => s.openSettingsDialog);
+  const closeSettingsDialog = useUIStore((s) => s.closeSettingsDialog);
 
-  function selectSection(next: SettingsSection) {
-    setSearchParams({ section: next }, { replace: true });
-  }
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeSettingsDialog();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closeSettingsDialog, open]);
 
-  async function handleSignOut() {
-    await supabase.auth.signOut();
-    toast.info("Signed out");
-    navigate("/auth", { replace: true });
-  }
-
-  return (
-    <div className="flex h-full w-full min-h-0 bg-surface-0">
-      {/* Left navigation rail */}
-      <aside
-        aria-label="Settings navigation"
-        className="w-60 shrink-0 h-full border-r border-border-gray-1 bg-surface-0 px-3 py-4 flex flex-col justify-between gap-4 overflow-y-auto"
-      >
-        <div className="flex flex-col gap-4">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={ChevronLeft}
-            iconSize={15}
-            iconColor="muted"
-            onClick={() => navigate("/app")}
-            className="self-start"
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Settings"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          onClick={closeSettingsDialog}
+          className="fixed inset-0 z-1000 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex w-[820px] max-w-[94vw] h-[580px] max-h-[86vh] rounded-2xl bg-surface-0 border border-border-gray-1 element-box-shadow overflow-hidden"
           >
-            Back
-          </Button>
+            {/* Close button */}
+            <div className="absolute top-3.5 right-3.5 z-10">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={XMark}
+                iconButton
+                iconSize={16}
+                iconColor="muted"
+                aria-label="Close settings"
+                onClick={closeSettingsDialog}
+                className="h-8! w-8!"
+              />
+            </div>
 
-          <nav className="flex flex-col gap-1">
-            <MenuItem
-              icon={Profile}
-              label="Profile"
-              variant={section === "profile" ? "hovered" : "ghost"}
-              onClick={() => selectSection("profile")}
-            />
-            <MenuItem
-              icon={Storage}
-              label="Storage"
-              variant={section === "storage" ? "hovered" : "ghost"}
-              onClick={() => selectSection("storage")}
-            />
-            <MenuItem
-              icon={Download}
-              label="Downloads"
-              variant={section === "downloads" ? "hovered" : "ghost"}
-              onClick={() => selectSection("downloads")}
-            />
-            <MenuItem
-              icon={Sync}
-              label="Sync"
-              variant={section === "sync" ? "hovered" : "ghost"}
-              onClick={() => selectSection("sync")}
-            />
-            <MenuItem
-              icon={Mail}
-              label="Support"
-              variant={section === "support" ? "hovered" : "ghost"}
-              onClick={() => selectSection("support")}
-            />
-          </nav>
-        </div>
+            {/* Clean sidebar: Profile, Storage, Downloads, Support only */}
+            <aside
+              aria-label="Settings sections"
+              className="w-52 shrink-0 h-full border-r border-border-gray-1 bg-surface-0 px-3 py-4 flex flex-col gap-3 overflow-y-auto"
+            >
+              <span className="px-1.5 text-xs font-medium uppercase tracking-wider text-text-muted">
+                Settings
+              </span>
+              <nav className="flex flex-col gap-1">
+                {SIDEBAR_ITEMS.map((item) => (
+                  <MenuItem
+                    key={item.section}
+                    icon={item.icon}
+                    label={item.label}
+                    variant={section === item.section ? "hovered" : "ghost"}
+                    onClick={() => openSettingsDialog(item.section)}
+                  />
+                ))}
+              </nav>
+            </aside>
 
-        <div className="flex flex-col gap-1 pt-2">
-          <MenuDivider />
-          <MenuItem
-            icon={Bible}
-            label="Bible Library"
-            onClick={() => {
-              openTab({ type: "bible-library", label: "Bible Library", params: {} });
-              navigate("/app");
-            }}
-          />
-          <MenuItem
-            icon={SignOut}
-            label="Sign out"
-            danger
-            onClick={() => void handleSignOut()}
-          />
-        </div>
-      </aside>
-
-      {/* Main settings content */}
-      <main className="flex-1 min-w-0 h-full overflow-y-auto px-6 sm:px-10 py-8">
-        <div className="w-full max-w-2xl mx-auto pb-16">
-          {section === "profile" && <ProfileSection />}
-          {section === "storage" && (
-            <StorageSection onGoToDownloads={() => selectSection("downloads")} />
-          )}
-          {section === "downloads" && <DownloadsSection />}
-          {section === "sync" && <SyncSection />}
-          {section === "support" && <SupportSection />}
-        </div>
-      </main>
-    </div>
+            {/* Section content */}
+            <div className="flex-1 min-w-0 h-full overflow-y-auto px-6 py-6 pr-12">
+              {section === "profile" && (
+                <ProfileSection onClose={closeSettingsDialog} />
+              )}
+              {section === "storage" && (
+                <StorageSection
+                  onGoToDownloads={() => openSettingsDialog("downloads")}
+                />
+              )}
+              {section === "downloads" && <DownloadsSection />}
+              {section === "support" && <SupportSection />}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -4,6 +4,7 @@ export type MenuItemVariant = "ghost" | "primary" | "hovered" | "brand";
 
 export interface MenuItemProps {
   icon?: IconComponent;
+  iconClassName?: string;
   label: string;
   onClick?: () => void;
   onMouseEnter?: () => void;

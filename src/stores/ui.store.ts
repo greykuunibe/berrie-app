@@ -3,11 +3,16 @@ import { persist } from "zustand/middleware";
 import type { BookCategory, Testament } from "@/types";
 
 type NavSection = "bible" | "notes" | "resources" | "search" | "settings";
+export type SettingsDialogSection = "profile" | "storage" | "downloads" | "support";
 
 interface UIStore {
   activeSection: NavSection;
   isSidebarCollapsed: boolean;
   theme: "light" | "dark" | "system";
+
+  // Settings modal dialog state (ephemeral, not persisted)
+  settingsDialogOpen: boolean;
+  settingsDialogSection: SettingsDialogSection;
 
   // BibleLibrary view state
   bibleLibraryTestament: Testament;
@@ -16,6 +21,8 @@ interface UIStore {
   bookCoverColors: Record<number, string>;
 
   setActiveSection: (section: NavSection) => void;
+  openSettingsDialog: (section?: SettingsDialogSection) => void;
+  closeSettingsDialog: () => void;
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setTheme: (theme: "light" | "dark" | "system") => void;
@@ -31,12 +38,17 @@ export const useUIStore = create<UIStore>()(
       activeSection: "bible",
       isSidebarCollapsed: false,
       theme: "system",
+      settingsDialogOpen: false,
+      settingsDialogSection: "profile",
       bibleLibraryTestament: "OT",
       bibleLibraryCategory: "Law",
       favoriteBookIds: [],
       bookCoverColors: {},
 
       setActiveSection: (section) => set({ activeSection: section }),
+      openSettingsDialog: (section = "profile") =>
+        set({ settingsDialogOpen: true, settingsDialogSection: section }),
+      closeSettingsDialog: () => set({ settingsDialogOpen: false }),
       toggleSidebar: () =>
         set((state) => ({ isSidebarCollapsed: !state.isSidebarCollapsed })),
       setSidebarCollapsed: (collapsed) => set({ isSidebarCollapsed: collapsed }),
