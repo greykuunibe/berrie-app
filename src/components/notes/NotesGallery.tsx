@@ -167,7 +167,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                 return (
                   <div
                     key={note.id}
-                    className="group relative transition-transform duration-150 hover:-translate-y-0.5"
+                    className="group relative"
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -181,7 +181,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                   >
                     <FeatureCover
                       type="note"
-                      size="lg"
+                      size="md"
                       title={note.title || "Untitled"}
                       preview={preview}
                       subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
@@ -192,7 +192,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
 
                     {/* Subtle hover trigger that opens the same context menu */}
                     <div
-                      className={`absolute top-5 right-5 z-20 transition-opacity ${
+                      className={`absolute top-5 right-5 z-20 transition-[opacity,transform] duration-150 group-hover:-translate-y-0.5 ${
                         isMenuOpen
                           ? "opacity-100"
                           : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"

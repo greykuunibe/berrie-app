@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { Binoculars, Highlight, Notes, Bars } from "@Icons";
-import { ToggleGroup, FeatureCover, BookShader, Input } from "@components/primitives";
+import { ToggleGroup, FeatureCover, Input } from "@components/primitives";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlight";
 import { CVSelector } from "./CVSelector";
 
@@ -91,7 +91,6 @@ export function ReaderLeftPanel({
           type="bible"
           size="xs"
           title=""
-          backgroundNode={<BookShader bookOrder={bookOrder} />}
         />
         <span className="font-alter-bridge select-none text-4xl text-text-muted tracking-wider ">{bookName}</span>
       </div>

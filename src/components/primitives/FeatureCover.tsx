@@ -1,19 +1,23 @@
 // ── Token maps (from Figma) ───────────────────────────────────────────────────
 
+const FEATURE_SIZE = {
+  lg: { w: 328, h: 420, r1: 24, r2: 20, r3: 16, pad: 4 },
+  md: { w: 250, h: 316, r1: 20, r2: 16, r3: 12, pad: 4 },
+  sm: { w: 110, h: 140, r1: 10, r2: 8, r3: 6, pad: 2 },
+  xs: { w: 64, h: 82, r1: 6, r2: 5, r3: 3, pad: 1 },
+} as const;
+
 const BIBLE = {
-  /** Wide blog-card — 500×316, landscape featured cover. */
-  lg: { w: 500, h: 316, r1: 20, r2: 16, r3: 12, pad: 4,  fs: 52, titleBottom: 60  },
-  /** Standard tall book cover — 320×420. */
-  md: { w: 320, h: 420, r1: 24, r2: 20, r3: 16, pad: 4,  fs: 64, titleBottom: 80  },
-  sm: { w: 110, h: 140, r1: 10, r2: 8,  r3: 6,  pad: 2,  fs: 32, titleBottom: 28  },
-  /** Compact panel cover — 64×82. */
-  xs: { w: 64,  h: 82,  r1: 6,  r2: 5,  r3: 3,  pad: 1,  fs: 18, titleBottom: 16  },
+  lg: { fs: 52, titleBottom: 60 },
+  md: { fs: 40, titleBottom: 48 },
+  sm: { fs: 32, titleBottom: 28 },
+  xs: { fs: 18, titleBottom: 16 },
 } as const;
 
 const NOTE = {
-  lg: { w: 328, h: 420, cardH: 220, r1: 24, r2: 20, r3: 16, pad: 4, titleFs: 20, subFs: 12, titlePad: 18 },
-  md: { w: 250, h: 316, cardH: 170, r1: 20, r2: 16, r3: 12, pad: 4, titleFs: 16, subFs: 8,  titlePad: 14 },
-  sm: { w: 110, h: 140, cardH: 80,  r1: 10, r2: 8,  r3: 6,  pad: 2, titleFs: 8,  subFs: 4,  titlePad: 6  },
+  lg: { cardH: 220, titleFs: 20, subFs: 12, titlePad: 18 },
+  md: { cardH: 170, titleFs: 16, subFs: 8, titlePad: 14 },
+  sm: { cardH: 80, titleFs: 8, subFs: 4, titlePad: 6 },
 } as const;
 
 import { Icon } from "@components/primitives/Icons";
@@ -32,7 +36,7 @@ export interface FeatureCoverProps {
   subtitle?: string;
   /** Text snippet shown on note covers in the notes gallery */
   preview?: string;
-  /** Fixed size. Omit for fluid bible cover (fills parent). */
+  /** Fixed shared size. Omit for a fluid bible cover (fills its parent). */
   size?: "lg" | "md" | "sm" | "xs";
   /** Optional custom surface tint for the cover page (e.g. from context menu Color picker) */
   surfaceColor?: string;
@@ -40,8 +44,6 @@ export interface FeatureCoverProps {
   isFavorite?: boolean;
   onClick?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
-  /** Optional background node rendered inside the cover surface (e.g. ShaderBackground) */
-  backgroundNode?: React.ReactNode;
 }
 
 export function FeatureCover({
@@ -55,22 +57,21 @@ export function FeatureCover({
   isFavorite = false,
   onClick,
   onContextMenu,
-  backgroundNode,
 }: FeatureCoverProps) {
 
   // ── Bible cover ─────────────────────────────────────────────────────────────
 
   if (type === "bible") {
-    const t = size === "xs" ? BIBLE.xs : size === "sm" ? BIBLE.sm : size === "lg" ? BIBLE.lg : BIBLE.md;
+    const t = size ? FEATURE_SIZE[size] : FEATURE_SIZE.lg;
+    const bibleTitle = BIBLE[size ?? "lg"];
     const sizeKey = size ?? "fluid";
     const displayTitle = abbreviation && title.length > TITLE_MAX_LEN[sizeKey] ? abbreviation : title;
 
-    // lg fills the container width (matches ChapterBlock behaviour).
-    // md/sm/xs use fixed pixel dimensions. No size = fluid aspect-ratio mode.
+    // Sized covers share the note dimensions. Omit size for fluid-width mode.
     const outerStyle: React.CSSProperties =
-      size === "lg" ? { width: "100%", maxWidth: 850, height: t.h } :
+      size === "lg" ? { width: "100%", maxWidth: t.w, height: t.h } :
       size ? { width: t.w, height: t.h } :
-      { width: "100%", aspectRatio: "320 / 420" };
+      { width: "100%", aspectRatio: `${t.w} / ${t.h}` };
 
     const Tag = onClick ? "button" : "div";
 
@@ -79,7 +80,7 @@ export function FeatureCover({
         type={onClick ? "button" : undefined}
         onClick={onClick}
         onContextMenu={onContextMenu}
-        className="relative flex shrink-0"
+        className={`relative flex shrink-0 ${onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : ""}`}
         style={{
           ...outerStyle,
           borderRadius: t.r1,
@@ -110,18 +111,12 @@ export function FeatureCover({
           <div
             className="relative flex-1 overflow-hidden"
             style={{
-              background: surfaceColor ?? "var(--color-surface-0)",
+              background: surfaceColor ?? "var(--color-surface-1)",
               border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
               borderRadius: t.r3,
               boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
             }}
           >
-            {/* Background — shader or plain surface */}
-            {backgroundNode && (
-              <div className="absolute inset-0">
-                {backgroundNode}
-              </div>
-            )}
             {/* Favorite star indicator */}
             {isFavorite && size !== "xs" && (
               <span
@@ -133,10 +128,10 @@ export function FeatureCover({
             )}
             {/* Book title — Alter Bridge, bottom-center */}
             <span
-              className={`absolute left-1/2 -translate-x-1/2 text-center select-none overflow-hidden text-ellipsis whitespace-nowrap ${backgroundNode ? "text-white drop-shadow-sm" : "text-text-muted"}`}
+              className="absolute left-1/2 -translate-x-1/2 text-center select-none overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
               style={{
-                bottom: t.titleBottom,
-                fontSize: size ? t.fs : undefined,
+                bottom: bibleTitle.titleBottom,
+                fontSize: size ? bibleTitle.fs : undefined,
                 fontFamily: "'Alter Bridge', serif",
                 fontWeight: 400,
                 maxWidth: "90%",
@@ -154,8 +149,8 @@ export function FeatureCover({
 
   // ── Note page cover ─────────────────────────────────────────────────────────
 
-  const noteSize = (size === "md" ? "md" : size === "sm" || size === "xs" ? "sm" : "lg") as keyof typeof NOTE;
-  const n = NOTE[noteSize];
+  const noteSize = size === "md" ? "md" : size === "sm" ? "sm" : "lg";
+  const n = { ...FEATURE_SIZE[size ?? "lg"], ...NOTE[noteSize] };
 
   // ExtraSmall: ultra-minimal representation (lines only, no real content)
   if (size === "xs") {
@@ -164,20 +159,21 @@ export function FeatureCover({
         onClick={onClick}
         onContextMenu={onContextMenu}
         style={{
-          width: 29, height: 37,
-          borderRadius: 3, padding: 1,
-          background: "var(--color-surface-0)",
+          width: n.w, height: n.h,
+          borderRadius: n.r1, padding: n.pad,
+          background: "var(--color-surface-1)",
           border: "0.5px solid var(--color-border-gray-1)",
           boxShadow: "0px 1px 3px rgba(0,0,0,0.05)",
           cursor: onClick ? "pointer" : "default",
           position: "relative",
           overflow: "hidden",
         }}
+        className={onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : undefined}
       >
-        <div style={{ background: surfaceColor ?? "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: 2, width: "100%", height: "100%", position: "relative" }}>
+        <div style={{ background: surfaceColor ?? "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: n.r3, width: "100%", height: "100%", position: "relative" }}>
           {/* Simulated text lines */}
-          {[3.41, 4.91, 6.41].map((top, i) => (
-            <div key={i} style={{ position: "absolute", left: 2, top, height: 0.6, borderRadius: 150, background: "var(--color-text-primary)", width: i === 1 ? 12 : i === 2 ? 18 : 24 }} />
+          {[12, 20, 28].map((top, i) => (
+            <div key={i} style={{ position: "absolute", left: 5, top, height: 1, borderRadius: 150, background: "var(--color-text-primary)", width: i === 1 ? 30 : i === 2 ? 42 : 50 }} />
           ))}
         </div>
       </div>
@@ -196,6 +192,7 @@ export function FeatureCover({
         cursor: onClick ? "pointer" : "default",
         flexShrink: 0,
       }}
+      className={onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : undefined}
     >
       {/* Backing card — peeks out at the bottom */}
       <div
