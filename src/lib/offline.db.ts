@@ -210,6 +210,8 @@ export const offlineDb = {
     );
     return row ? row.verses : null;
   },
+  getChapterVersesByTranslation: (translationId: number) =>
+    getAllByIndex<OfflineChapterVersesRow>("verses", "by_translation", translationId),
   saveChapterVersesBatch: (rows: OfflineChapterVersesRow[]) => putMany("verses", rows),
   deleteTranslationVerses: (translationId: number) =>
     deleteByIndex("verses", "by_translation", translationId),

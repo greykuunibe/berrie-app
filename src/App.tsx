@@ -6,7 +6,6 @@ import { RouteError } from "@/pages/RouteError";
 import { ErrorBoundary } from "@components/primitives/ErrorBoundary";
 import { supabase } from "@/lib/supabase";
 
-const Settings = lazy(() => import("@/pages/Settings").then((m) => ({ default: m.Settings })));
 const UILibrary = import.meta.env.DEV
   ? lazy(() => import("@/pages/UILibrary").then((m) => ({ default: m.UILibrary })))
   : null;
@@ -101,16 +100,6 @@ const routes: RouteObject[] = [
       </RequireAuth>
     ),
     errorElement: <RouteError />,
-    children: [
-      {
-        path: "settings",
-        element: (
-          <Suspense fallback={<RouteSpinner />}>
-            <Settings />
-          </Suspense>
-        ),
-      },
-    ],
   },
   { path: "*", element: <Navigate to="/" replace /> },
 ];

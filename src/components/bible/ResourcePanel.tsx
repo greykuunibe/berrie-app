@@ -733,7 +733,9 @@ function TranslationSelectorMenu({
   pos: { top: number; right: number };
 }) {
   const localTranslationIds = useResourcesStore((s) => s.localTranslationIds);
+  const downloadProgressMap = useResourcesStore((s) => s.downloadProgress);
   const downloadTranslation = useResourcesStore((s) => s.downloadTranslation);
+  const pauseDownload = useResourcesStore((s) => s.pauseDownload);
   const removeTranslation = useResourcesStore((s) => s.removeTranslation);
 
   return createPortal(
@@ -748,20 +750,36 @@ function TranslationSelectorMenu({
         style={{ top: pos.top, right: pos.right }}
       >
         <BibleVersionMenu
-          versions={translations.map((t) => ({
-            id: t.id,
-            abbr: t.abbreviation,
-            title: t.title,
-            subtitle: t.license ?? undefined,
-            isLocal: localTranslationIds.includes(t.id),
-          }))}
+          versions={translations.map((t) => {
+            const progress = downloadProgressMap[`translation:${t.id}`];
+            const downloadStatus = progress
+              ? progress.paused
+                ? ("paused" as const)
+                : ("downloading" as const)
+              : ("idle" as const);
+            return {
+              id: t.id,
+              abbr: t.abbreviation,
+              title: t.title,
+              subtitle: progress
+                ? progress.paused
+                  ? `Paused · ${progress.percent}%`
+                  : `Downloading · ${progress.percent}%`
+                : (t.license ?? undefined),
+              isLocal: localTranslationIds.includes(t.id),
+              downloadStatus,
+              downloadProgress: progress?.percent ?? 0,
+            };
+          })}
           selectedId={selectedId}
           onSelect={(id) => {
             onSelect(Number(id));
             onClose();
           }}
-          onDownload={(id) => downloadTranslation(Number(id))}
-          onRemove={(id) => removeTranslation(Number(id))}
+          onDownload={(id) => void downloadTranslation(Number(id))}
+          onPause={(id) => pauseDownload(`translation:${Number(id)}`)}
+          onResume={(id) => void downloadTranslation(Number(id))}
+          onRemove={(id) => void removeTranslation(Number(id))}
           className="w-80 p-1 max-h-80 overflow-y-auto scrollbar-none"
         />
       </motion.div>

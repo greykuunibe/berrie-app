@@ -4,6 +4,7 @@ import type { MenuItemProps } from "./Menu.type";
 
 export function MenuItem({
   icon,
+  iconClassName,
   label,
   onClick,
   onMouseEnter,
@@ -43,7 +44,7 @@ export function MenuItem({
       ].join(" ")}
     >
       <span className="flex items-center gap-1.5 min-w-0">
-        {icon && <Icon icon={icon} size={16} color={iconColor} />}
+        {icon && <Icon icon={icon} size={16} color={iconColor} className={iconClassName} />}
         <span className="text-sm leading-4.5 truncate">
           {label}
         </span>

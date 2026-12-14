@@ -25,6 +25,7 @@ import {
 import {
   clearAllOfflineDownloads,
   downloadCommentaryOffline,
+  DownloadPausedError,
   downloadTranslationOffline,
   listOfflineDownloads,
   removeCommentaryOffline,
@@ -200,6 +201,7 @@ interface ResourcesStore {
   prefetchCrossRefsForChapter: (bookId: number, chapterNum: number) => void;
 
   hydrateOfflineDownloads: () => Promise<void>;
+  pauseDownload: (key: string) => void;
   cancelDownload: (key: string) => void;
   clearAllDownloads: () => Promise<void>;
   clearMemoryCaches: () => void;
@@ -466,10 +468,31 @@ export const useResourcesStore = create<ResourcesStore>()(
         }
       },
 
+      pauseDownload: (key) => {
+        const controller = activeDownloads.get(key);
+        if (!controller) return;
+        const current = get().downloadProgress[key];
+        set((state) => {
+          const existing = state.downloadProgress[key];
+          if (!existing) return state;
+          return {
+            downloadProgress: {
+              ...state.downloadProgress,
+              [key]: { ...existing, paused: true },
+            },
+          };
+        });
+        controller.abort("pause");
+        activeDownloads.delete(key);
+        if (current) {
+          toast.info(`Paused ${current.label} download`);
+        }
+      },
+
       cancelDownload: (key) => {
         const controller = activeDownloads.get(key);
         if (controller) {
-          controller.abort();
+          controller.abort("cancel");
           activeDownloads.delete(key);
         }
         set((state) => {
@@ -481,7 +504,7 @@ export const useResourcesStore = create<ResourcesStore>()(
 
       clearAllDownloads: async () => {
         for (const controller of activeDownloads.values()) {
-          controller.abort();
+          controller.abort("cancel");
         }
         activeDownloads.clear();
         await clearAllOfflineDownloads();
@@ -519,9 +542,36 @@ export const useResourcesStore = create<ResourcesStore>()(
           return;
         }
 
+        const wasPaused = Boolean(get().downloadProgress[key]?.paused);
         const controller = new AbortController();
         activeDownloads.set(key, controller);
-        toast.info(`Downloading ${translation.abbreviation} for offline use…`);
+
+        // Immediately show active ring state (preserving percent if resuming)
+        set((state) => {
+          const prev = state.downloadProgress[key];
+          return {
+            downloadProgress: {
+              ...state.downloadProgress,
+              [key]: prev
+                ? { ...prev, paused: false }
+                : {
+                    key,
+                    label: translation.abbreviation,
+                    phase: "preparing",
+                    completed: 0,
+                    total: 1,
+                    percent: 0,
+                    paused: false,
+                  },
+            },
+          };
+        });
+
+        toast.info(
+          wasPaused
+            ? `Resuming ${translation.abbreviation} download…`
+            : `Downloading ${translation.abbreviation} for offline use…`,
+        );
 
         try {
           const meta = await downloadTranslationOffline(
@@ -552,6 +602,19 @@ export const useResourcesStore = create<ResourcesStore>()(
             `${translation.abbreviation} downloaded (${meta.verseCount.toLocaleString()} verses)`,
           );
         } catch (err) {
+          if (err instanceof DownloadPausedError) {
+            set((state) => {
+              const existing = state.downloadProgress[key];
+              if (!existing) return state;
+              return {
+                downloadProgress: {
+                  ...state.downloadProgress,
+                  [key]: { ...existing, paused: true },
+                },
+              };
+            });
+            return;
+          }
           const isAbort = err instanceof DOMException && err.name === "AbortError";
           set((state) => {
             const nextProgress = { ...state.downloadProgress };
@@ -564,13 +627,15 @@ export const useResourcesStore = create<ResourcesStore>()(
             toast.error(`Failed to download ${translation.abbreviation}`);
           }
         } finally {
-          activeDownloads.delete(key);
+          if (activeDownloads.get(key) === controller) {
+            activeDownloads.delete(key);
+          }
         }
       },
 
       removeTranslation: async (id) => {
         const key = `translation:${id}`;
-        activeDownloads.get(key)?.abort();
+        activeDownloads.get(key)?.abort("cancel");
         activeDownloads.delete(key);
 
         const translations = useBibleStore.getState().translations;
@@ -608,9 +673,35 @@ export const useResourcesStore = create<ResourcesStore>()(
           return;
         }
 
+        const wasPaused = Boolean(get().downloadProgress[key]?.paused);
         const controller = new AbortController();
         activeDownloads.set(key, controller);
-        toast.info(`Downloading ${commentary.name} for offline use…`);
+
+        set((state) => {
+          const prev = state.downloadProgress[key];
+          return {
+            downloadProgress: {
+              ...state.downloadProgress,
+              [key]: prev
+                ? { ...prev, paused: false }
+                : {
+                    key,
+                    label: commentary.name,
+                    phase: "preparing",
+                    completed: 0,
+                    total: 1,
+                    percent: 0,
+                    paused: false,
+                  },
+            },
+          };
+        });
+
+        toast.info(
+          wasPaused
+            ? `Resuming ${commentary.name} download…`
+            : `Downloading ${commentary.name} for offline use…`,
+        );
 
         try {
           const meta = await downloadCommentaryOffline(
@@ -639,6 +730,19 @@ export const useResourcesStore = create<ResourcesStore>()(
           });
           toast.success(`${commentary.name} downloaded for offline use`);
         } catch (err) {
+          if (err instanceof DownloadPausedError) {
+            set((state) => {
+              const existing = state.downloadProgress[key];
+              if (!existing) return state;
+              return {
+                downloadProgress: {
+                  ...state.downloadProgress,
+                  [key]: { ...existing, paused: true },
+                },
+              };
+            });
+            return;
+          }
           const isAbort = err instanceof DOMException && err.name === "AbortError";
           set((state) => {
             const nextProgress = { ...state.downloadProgress };
@@ -651,13 +755,15 @@ export const useResourcesStore = create<ResourcesStore>()(
             toast.error(`Failed to download ${commentary.name}`);
           }
         } finally {
-          activeDownloads.delete(key);
+          if (activeDownloads.get(key) === controller) {
+            activeDownloads.delete(key);
+          }
         }
       },
 
       removeCommentary: async (id) => {
         const key = `commentary:${id}`;
-        activeDownloads.get(key)?.abort();
+        activeDownloads.get(key)?.abort("cancel");
         activeDownloads.delete(key);
 
         const name =

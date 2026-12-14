@@ -16,6 +16,7 @@ import { useTabsStore } from "@/stores/tabs.store";
 import { BibleLibrary } from "@/pages/BibleLibrary";
 import { Notes } from "@/pages/Notes";
 import { Reader } from "@/pages/Reader";
+import { SettingsDialog } from "@/pages/Settings";
 import type { Tab } from "@/types/tabs";
 
 // ── Tab content renderer ──────────────────────────────────────────────────────
@@ -72,6 +73,7 @@ export function AppLayout() {
   return (
     <>
       <Toaster />
+      <SettingsDialog />
       <WindowTitleBar />
       <div className={`flex gap-2 w-full px-2 bg-surface-2 ${isTauri() ? "h-[calc(100vh-35px)] pb-2 pt-0 " : "h-screen py-2 "}`}>
         <div className="flex flex-col flex-1 min-w-0 bg-surface-0 border border-border-gray-1 rounded-2xl overflow-hidden">

@@ -1,9 +1,15 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Pause, Play } from "lucide-react";
 import { Icon } from "@components/primitives/Icons";
 import { Menu } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
 import { Check, Download, Remove, More, Cloud, Info, Delete } from "@Icons";
+
+const RING_RADIUS = 11.5;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+export type ResourceDownloadStatus = "idle" | "downloading" | "paused";
 
 export interface ResourceCardProps {
   abbr: string;
@@ -12,8 +18,13 @@ export interface ResourceCardProps {
   variant?: "default" | "elevated";
   isSelected?: boolean;
   isLocal?: boolean;
+  downloadStatus?: ResourceDownloadStatus;
+  /** 0–100 download progress percentage */
+  downloadProgress?: number;
   onSelect?: () => void;
   onDownload?: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
   onRemove?: () => void;
   onMoreInfo?: () => void;
   onDelete?: () => void;
@@ -26,8 +37,12 @@ export function ResourceCard({
   variant = "default",
   isSelected = false,
   isLocal = false,
+  downloadStatus = "idle",
+  downloadProgress = 0,
   onSelect,
   onDownload,
+  onPause,
+  onResume,
   onRemove,
   onMoreInfo,
   onDelete,
@@ -51,6 +66,9 @@ export function ResourceCard({
       : "bg-surface-1 hover:bg-surface-2 transition-colors",
   ].join(" ");
 
+  const clampedProgress = Math.max(0, Math.min(100, downloadProgress));
+  const progressOffset = RING_CIRCUMFERENCE * (1 - clampedProgress / 100);
+
   return (
     <>
       <div className={`${cardClass} cursor-pointer`} onClick={onSelect}>
@@ -70,19 +88,119 @@ export function ResourceCard({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {isSelected && (
-            <span aria-label="Selected">
+            <span aria-label="Selected" className="flex items-center justify-center w-6 h-6">
               <Icon icon={Check} size={16} color="brand" />
             </span>
           )}
 
-          {isLocal ? (
+          {downloadStatus === "downloading" ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPause?.();
+              }}
+              aria-label={`Pause download (${clampedProgress}%)`}
+              title="Pause download"
+              className="relative flex items-center justify-center w-7 h-7 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+            >
+              {/* Static track + cumulative progress arc */}
+              <svg
+                viewBox="0 0 28 28"
+                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="14"
+                  cy="14"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="var(--color-border-gray-1)"
+                  strokeWidth="2"
+                />
+                {clampedProgress > 0 && (
+                  <circle
+                    cx="14"
+                    cy="14"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="#3b8af7"
+                    strokeOpacity="0.35"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={progressOffset}
+                    className="transition-[stroke-dashoffset] duration-200"
+                  />
+                )}
+              </svg>
+              {/* Continuously orbiting blue ring segment */}
+              <svg
+                viewBox="0 0 28 28"
+                className="absolute inset-0 w-full h-full animate-spin pointer-events-none"
+                style={{ animationDuration: "1.1s" }}
+                aria-hidden="true"
+              >
+                <circle
+                  cx="14"
+                  cy="14"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="#3b8af7"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={`${RING_CIRCUMFERENCE * 0.3} ${RING_CIRCUMFERENCE * 0.7}`}
+                />
+              </svg>
+              <Pause size={11} className="relative z-10 text-[#3b8af7] fill-[#3b8af7]" />
+            </button>
+          ) : downloadStatus === "paused" ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResume?.();
+              }}
+              aria-label={`Resume download (${clampedProgress}%)`}
+              title="Resume download"
+              className="relative flex items-center justify-center w-7 h-7 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+            >
+              <svg
+                viewBox="0 0 28 28"
+                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="14"
+                  cy="14"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="var(--color-border-gray-1)"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="#3b8af7"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={progressOffset}
+                />
+              </svg>
+              <Play size={11} className="relative z-10 text-[#3b8af7] fill-[#3b8af7] translate-x-[0.5px]" />
+            </button>
+          ) : isLocal ? (
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onRemove?.(); }}
-              className="cursor-pointer"
-              aria-label="Remove"
+              className="flex items-center justify-center w-7 h-7 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+              aria-label="Remove offline download"
+              title="Remove offline download"
             >
               <Icon icon={Remove} size={16} color="muted" />
             </button>
@@ -90,8 +208,9 @@ export function ResourceCard({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onDownload?.(); }}
-              className="cursor-pointer"
-              aria-label="Download"
+              className="flex items-center justify-center w-7 h-7 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
+              aria-label="Download for offline use"
+              title="Download for offline use"
             >
               <Icon icon={Download} size={16} color="muted" />
             </button>
@@ -101,7 +220,7 @@ export function ResourceCard({
             ref={moreRef}
             type="button"
             onClick={handleMore}
-            className="cursor-pointer"
+            className="flex items-center justify-center w-7 h-7 rounded-full hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
             aria-label="More options"
           >
             <Icon icon={More} size={16} color="muted" />
@@ -112,8 +231,8 @@ export function ResourceCard({
       {/* More menu — portal, positioned below the More button */}
       {menuOpen && createPortal(
         <>
-          <div className="fixed inset-0 z-1000" onClick={() => setMenuOpen(false)} />
-          <div className="fixed z-1001" style={{ top: menuPos.top, left: menuPos.left }}>
+          <div className="fixed inset-0 z-1100" onClick={() => setMenuOpen(false)} />
+          <div className="fixed z-1101" style={{ top: menuPos.top, left: menuPos.left }}>
             <Menu>
               <MenuItem
                 icon={Cloud}

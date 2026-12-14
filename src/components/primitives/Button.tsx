@@ -22,6 +22,7 @@ export function Button({
   iconPosition = "left",
   iconColor: iconColorProp,
   iconSize: iconSizeProp,
+  iconClassName,
 
   onAction,
 
@@ -99,15 +100,32 @@ export function Button({
         className={`inline-flex items-center gap-1.5`}
       >
         {iconButton ? (
-          IconComponent && <Icon icon={IconComponent} color={iconColor} size={iconSize} />
+          IconComponent && (
+            <Icon
+              icon={IconComponent}
+              color={iconColor}
+              size={iconSize}
+              className={iconClassName}
+            />
+          )
         ) : (
           <>
             {IconComponent && iconPosition === "left" && (
-              <Icon icon={IconComponent} color={iconColor} size={iconSize} />
+              <Icon
+                icon={IconComponent}
+                color={iconColor}
+                size={iconSize}
+                className={iconClassName}
+              />
             )}
             {children}
             {IconComponent && iconPosition === "right" && (
-              <Icon icon={IconComponent} color={iconColor} size={iconSize} />
+              <Icon
+                icon={IconComponent}
+                color={iconColor}
+                size={iconSize}
+                className={iconClassName}
+              />
             )}
           </>
         )}

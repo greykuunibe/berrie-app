@@ -21,7 +21,24 @@ export interface DownloadProgress {
   completed: number;
   total: number;
   percent: number;
+  paused?: boolean;
 }
+
+export class DownloadPausedError extends Error {
+  constructor() {
+    super("Download paused");
+    this.name = "DownloadPausedError";
+  }
+}
+
+interface PausedCommentarySnapshot {
+  offset: number;
+  fetched: number;
+  totalEstimate: number;
+  byChapter: Map<number, CommentaryEntry[]>;
+}
+
+const pausedCommentaryCache = new Map<number, PausedCommentarySnapshot>();
 
 export interface StorageBreakdown {
   translations: OfflineTranslationMeta[];
@@ -37,6 +54,10 @@ export interface StorageBreakdown {
 
 const POSTGREST_PAGE_SIZE = 1000;
 const CHAPTER_DOWNLOAD_BATCH = 25;
+
+function isPauseAbort(signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted && signal.reason === "pause");
+}
 
 function estimateUtf8Bytes(value: unknown): number {
   try {
@@ -63,7 +84,11 @@ async function fetchAllChaptersRemote(signal?: AbortSignal): Promise<Chapter[]> 
   let offset = 0;
 
   while (true) {
-    if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
+    if (signal?.aborted) {
+      throw isPauseAbort(signal)
+        ? new DownloadPausedError()
+        : new DOMException("Download cancelled", "AbortError");
+    }
     let query = supabase
       .from("chapters")
       .select("*")
@@ -84,8 +109,9 @@ async function fetchAllChaptersRemote(signal?: AbortSignal): Promise<Chapter[]> 
 }
 
 /**
- * Downloads an entire Bible translation (books, chapters, and all verses) into
- * persistent offline storage (IndexedDB on all platforms + SQLite on Tauri desktop).
+ * Downloads (or resumes downloading) an entire Bible translation into persistent
+ * offline storage (IndexedDB on all platforms + SQLite on Tauri desktop).
+ * Aborting with reason `"pause"` preserves downloaded chapters for instant resume.
  */
 export async function downloadTranslationOffline(
   translation: Translation,
@@ -106,42 +132,75 @@ export async function downloadTranslationOffline(
       completed,
       total,
       percent: phase === "saving" ? 99 : percent,
+      paused: false,
     });
   };
 
-  emit("preparing", 0, 1);
+  // Check if chapters were already partially saved before a pause
+  const existingRows = await offlineDb.getChapterVersesByTranslation(translation.id);
+  const downloadedChapterIds = new Set(existingRows.map((r) => r.chapter_id));
 
-  const [books, chapters] = await Promise.all([
-    fetchAllBooksRemote(signal),
-    fetchAllChaptersRemote(signal),
-  ]);
+  if (existingRows.length === 0) {
+    emit("preparing", 0, 1);
+  }
 
-  if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
+  let books = await offlineDb.getBooks();
+  let chapters = await offlineDb.getAllChapters();
+
+  if (books.length === 0 || chapters.length === 0) {
+    try {
+      const [remoteBooks, remoteChapters] = await Promise.all([
+        fetchAllBooksRemote(signal),
+        fetchAllChaptersRemote(signal),
+      ]);
+      books = remoteBooks;
+      chapters = remoteChapters;
+    } catch (err) {
+      if (isPauseAbort(signal)) throw new DownloadPausedError();
+      throw err;
+    }
+
+    if (signal?.aborted) {
+      throw isPauseAbort(signal)
+        ? new DownloadPausedError()
+        : new DOMException("Download cancelled", "AbortError");
+    }
+
+    await Promise.all([
+      offlineDb.saveBooks(books),
+      offlineDb.saveChapters(chapters),
+      saveTranslationLocal(translation, books),
+      saveChaptersLocal(chapters),
+    ]);
+  } else {
+    await saveTranslationLocal(translation, books);
+  }
+
   if (chapters.length === 0) {
     throw new Error("No Bible chapters available to download");
   }
 
-  await Promise.all([
-    offlineDb.saveBooks(books),
-    offlineDb.saveChapters(chapters),
-    saveTranslationLocal(translation, books),
-    saveChaptersLocal(chapters),
-  ]);
-
   const totalChapters = chapters.length;
-  let totalVerses = 0;
-  let totalBytes = 0;
+  let totalVerses = existingRows.reduce((acc, r) => acc + r.verses.length, 0);
+  let totalBytes = estimateUtf8Bytes(existingRows);
+  let completedCount = downloadedChapterIds.size;
 
-  // Fetch & persist verses in chapter batches (paginating within each batch to avoid PostgREST 1,000-row cap)
-  for (let i = 0; i < totalChapters; i += CHAPTER_DOWNLOAD_BATCH) {
+  const remainingChapters = chapters.filter((c) => !downloadedChapterIds.has(c.id));
+
+  if (completedCount > 0) {
+    emit("downloading", completedCount, totalChapters);
+  }
+
+  // Fetch & persist remaining verses in chapter batches
+  for (let i = 0; i < remainingChapters.length; i += CHAPTER_DOWNLOAD_BATCH) {
     if (signal?.aborted) {
-      // Clean up partial download so storage never stays half-populated
+      if (isPauseAbort(signal)) throw new DownloadPausedError();
       await offlineDb.deleteTranslationVerses(translation.id).catch(() => {});
       await deleteTranslationLocal(translation.id).catch(() => {});
       throw new DOMException("Download cancelled", "AbortError");
     }
 
-    const batchChapters = chapters.slice(i, i + CHAPTER_DOWNLOAD_BATCH);
+    const batchChapters = remainingChapters.slice(i, i + CHAPTER_DOWNLOAD_BATCH);
     const batchIds = batchChapters.map((c) => c.id);
     const grouped = new Map<number, Verse[]>();
     const flatBatchVerses: Verse[] = [];
@@ -149,6 +208,7 @@ export async function downloadTranslationOffline(
     let offset = 0;
     while (true) {
       if (signal?.aborted) {
+        if (isPauseAbort(signal)) throw new DownloadPausedError();
         await offlineDb.deleteTranslationVerses(translation.id).catch(() => {});
         await deleteTranslationLocal(translation.id).catch(() => {});
         throw new DOMException("Download cancelled", "AbortError");
@@ -166,6 +226,7 @@ export async function downloadTranslationOffline(
 
       const { data, error } = await query;
       if (error) {
+        if (isPauseAbort(signal)) throw new DownloadPausedError();
         await offlineDb.deleteTranslationVerses(translation.id).catch(() => {});
         await deleteTranslationLocal(translation.id).catch(() => {});
         throw error;
@@ -203,8 +264,8 @@ export async function downloadTranslationOffline(
       saveVersesBatchLocal(flatBatchVerses),
     ]);
 
-    const completedChapters = Math.min(totalChapters, i + batchChapters.length);
-    emit("downloading", completedChapters, totalChapters);
+    completedCount = Math.min(totalChapters, completedCount + batchChapters.length);
+    emit("downloading", completedCount, totalChapters);
   }
 
   emit("saving", totalChapters, totalChapters);
@@ -233,7 +294,7 @@ export async function removeTranslationOffline(translationId: number): Promise<v
 }
 
 /**
- * Downloads all entries for a commentary into IndexedDB for offline study.
+ * Downloads (or resumes downloading) all entries for a commentary into IndexedDB.
  */
 export async function downloadCommentaryOffline(
   commentary: Commentary,
@@ -241,31 +302,57 @@ export async function downloadCommentaryOffline(
   signal?: AbortSignal,
 ): Promise<OfflineCommentaryMeta> {
   const key = `commentary:${commentary.id}`;
+  const snapshot = pausedCommentaryCache.get(commentary.id);
 
-  onProgress?.({
-    key,
-    label: commentary.name,
-    phase: "preparing",
-    completed: 0,
-    total: 1,
-    percent: 0,
-  });
+  let totalEstimate = snapshot?.totalEstimate ?? 1000;
+  let offset = snapshot?.offset ?? 0;
+  let fetched = snapshot?.fetched ?? 0;
+  const byChapter = snapshot?.byChapter ?? new Map<number, CommentaryEntry[]>();
 
-  // Query total entry count for accurate progress reporting
-  let countQuery = supabase
-    .from("commentary_entries")
-    .select("id", { count: "exact", head: true })
-    .eq("commentary_id", commentary.id);
-  if (signal) countQuery = countQuery.abortSignal(signal);
-  const { count: expectedTotal } = await countQuery;
-  const totalEstimate = expectedTotal && expectedTotal > 0 ? expectedTotal : 1000;
+  if (!snapshot) {
+    onProgress?.({
+      key,
+      label: commentary.name,
+      phase: "preparing",
+      completed: 0,
+      total: 1,
+      percent: 0,
+      paused: false,
+    });
 
-  const byChapter = new Map<number, CommentaryEntry[]>();
-  let offset = 0;
-  let fetched = 0;
+    let countQuery = supabase
+      .from("commentary_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("commentary_id", commentary.id);
+    if (signal) countQuery = countQuery.abortSignal(signal);
+    const { count: expectedTotal } = await countQuery;
+    if (expectedTotal && expectedTotal > 0) {
+      totalEstimate = expectedTotal;
+    }
+  } else {
+    onProgress?.({
+      key,
+      label: commentary.name,
+      phase: "downloading",
+      completed: fetched,
+      total: Math.max(totalEstimate, fetched),
+      percent: Math.min(95, Math.round((fetched / Math.max(totalEstimate, fetched)) * 95)),
+      paused: false,
+    });
+  }
 
   while (true) {
     if (signal?.aborted) {
+      if (isPauseAbort(signal)) {
+        pausedCommentaryCache.set(commentary.id, {
+          offset,
+          fetched,
+          totalEstimate,
+          byChapter,
+        });
+        throw new DownloadPausedError();
+      }
+      pausedCommentaryCache.delete(commentary.id);
       await offlineDb.deleteCommentaryEntries(commentary.id).catch(() => {});
       throw new DOMException("Download cancelled", "AbortError");
     }
@@ -281,6 +368,16 @@ export async function downloadCommentaryOffline(
 
     const { data, error } = await query;
     if (error) {
+      if (isPauseAbort(signal)) {
+        pausedCommentaryCache.set(commentary.id, {
+          offset,
+          fetched,
+          totalEstimate,
+          byChapter,
+        });
+        throw new DownloadPausedError();
+      }
+      pausedCommentaryCache.delete(commentary.id);
       await offlineDb.deleteCommentaryEntries(commentary.id).catch(() => {});
       throw error;
     }
@@ -294,6 +391,7 @@ export async function downloadCommentaryOffline(
     }
 
     fetched += rows.length;
+    offset += POSTGREST_PAGE_SIZE;
     onProgress?.({
       key,
       label: commentary.name,
@@ -301,10 +399,10 @@ export async function downloadCommentaryOffline(
       completed: fetched,
       total: Math.max(totalEstimate, fetched),
       percent: Math.min(95, Math.round((fetched / Math.max(totalEstimate, fetched)) * 95)),
+      paused: false,
     });
 
     if (rows.length < POSTGREST_PAGE_SIZE) break;
-    offset += POSTGREST_PAGE_SIZE;
   }
 
   onProgress?.({
@@ -314,6 +412,7 @@ export async function downloadCommentaryOffline(
     completed: fetched,
     total: Math.max(fetched, 1),
     percent: 99,
+    paused: false,
   });
 
   const idbRows: OfflineChapterCommentaryRow[] = [];
@@ -328,6 +427,7 @@ export async function downloadCommentaryOffline(
 
   const byteSize = estimateUtf8Bytes(idbRows);
   await offlineDb.saveChapterCommentaryBatch(idbRows);
+  pausedCommentaryCache.delete(commentary.id);
 
   const meta: OfflineCommentaryMeta = {
     id: commentary.id,
@@ -343,6 +443,7 @@ export async function downloadCommentaryOffline(
 }
 
 export async function removeCommentaryOffline(commentaryId: number): Promise<void> {
+  pausedCommentaryCache.delete(commentaryId);
   await Promise.all([
     offlineDb.deleteCommentaryEntries(commentaryId),
     offlineDb.deleteCommentaryMeta(commentaryId),
