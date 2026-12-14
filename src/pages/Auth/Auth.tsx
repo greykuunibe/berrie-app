@@ -4,7 +4,7 @@ import { ShaderBackground } from "@components/primitives/ShaderBackground";
 import { Button } from "@components/primitives";
 import { Input } from "@components/primitives";
 import { OTPInput } from "@components/primitives";
-import { Mail, ChevronLeft, ChevronRight } from "@Icons";
+import { Mail, ChevronLeft } from "@Icons";
 import { supabase } from "@/lib/supabase";
 
 type Step = "welcome" | "email" | "otp" | "name";
@@ -51,6 +51,21 @@ export function Auth() {
       timers.clear();
     };
   }, []);
+
+  // Redirect already-authenticated users on the welcome screen straight into the app
+  useEffect(() => {
+    if (step !== "welcome") return;
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (active && session) navigate("/app", { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [navigate, step]);
 
   const goBack = () => {
     setError(null);
@@ -199,14 +214,14 @@ export function Auth() {
                   <h1 className="text-2xl font-medium leading-none text-text-primary text-center">
                     Shalom, Welcome to Berrie
                   </h1>
-                  <p className="text-sm text-text-primary text-center">
-                    How would you like to continue?
+                  <p className="text-sm text-text-muted text-center">
+                    Sign in to sync your Bible study, highlights, and notes
                   </p>
                 </div>
 
-                <div className="flex flex-col items-center gap-4" style={{ width: 200 }}>
+                <div className="flex flex-col items-center gap-4" style={{ width: 220 }}>
                   <Button
-                    variant="primary"
+                    variant="brand"
                     size="md"
                     icon={Mail}
                     iconPosition="left"
@@ -214,16 +229,6 @@ export function Auth() {
                     onClick={() => setStep("email")}
                   >
                     Continue with email
-                  </Button>
-                  <Button
-                    variant="brand"
-                    size="md"
-                    icon={ChevronRight}
-                    iconPosition="right"
-                    isFullWidth
-                    onClick={() => navigate("/app")}
-                  >
-                    Skip to app
                   </Button>
                 </div>
 

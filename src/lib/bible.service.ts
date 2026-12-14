@@ -2,6 +2,11 @@ import { isTauri } from "@tauri-apps/api/core";
 import { supabase } from "./supabase";
 import { LRUCache, dedupeInFlight } from "./cache";
 import { tryLocalBooks, tryLocalChapters, tryLocalVerses } from "./bible.repository";
+import {
+  getOfflineBookChapters,
+  getOfflineBooks,
+  getOfflineChapterVerses,
+} from "./offline.service";
 import type { Book, Chapter, Translation, Verse, CrossReference } from "@/types";
 
 // ── Bounded session caches ────────────────────────────────────────────────────
@@ -37,24 +42,27 @@ export async function fetchBooks(signal?: AbortSignal): Promise<Book[]> {
   return dedupeInFlight(
     "bible:books",
     async (sharedSignal) => {
-      const { data, error } = await supabase
-        .from("books")
-        .select("*")
-        .order("book_order")
-        .abortSignal(sharedSignal);
-      if (!error && data && data.length > 0) {
-        booksCache = data as Book[];
-        return booksCache;
+      try {
+        const { data, error } = await supabase
+          .from("books")
+          .select("*")
+          .order("book_order")
+          .abortSignal(sharedSignal);
+        if (!error && data && data.length > 0) {
+          booksCache = data as Book[];
+          return booksCache;
+        }
+      } catch {
+        // Offline or transient network error — try local fallbacks below
       }
 
-      // Desktop offline fallback to seeded local SQLite
-      const localBooks = await tryLocalBooks();
+      // Desktop SQLite or web IndexedDB offline fallback
+      const localBooks = (await tryLocalBooks()) ?? (await getOfflineBooks());
       if (localBooks) {
         booksCache = localBooks;
         return booksCache;
       }
 
-      if (error) throw error;
       return [];
     },
     signal,
@@ -109,7 +117,7 @@ export async function fetchChapters(bookId: number, signal?: AbortSignal): Promi
   return dedupeInFlight(
     `bible:chapters:${bookId}`,
     async (sharedSignal) => {
-      const local = await tryLocalChapters(bookId);
+      const local = (await tryLocalChapters(bookId)) ?? (await getOfflineBookChapters(bookId));
       if (local) {
         chaptersCache.set(bookId, local);
         return local;
@@ -204,8 +212,10 @@ export async function fetchVerses(
   return dedupeInFlight(
     `bible:verses:${key}`,
     async (sharedSignal) => {
-      const local = await tryLocalVerses(chapterId, translationId);
-      if (local) {
+      const local =
+        (await tryLocalVerses(chapterId, translationId)) ??
+        (await getOfflineChapterVerses(chapterId, translationId));
+      if (local && local.length > 0) {
         verseCache.set(key, local);
         return local;
       }
@@ -229,8 +239,8 @@ export async function fetchVerses(
 
 /**
  * Fetches verses for many chapters in bounded, range-paginated batches.
- * Checks desktop SQLite first when running in Tauri, then fetches remaining
- * chapters from Supabase in 20-chapter paginated chunks (zero PostgREST truncation).
+ * Checks local offline storage (SQLite on desktop, IndexedDB on all platforms)
+ * first, then fetches remaining chapters from Supabase in 20-chapter paginated chunks.
  */
 export async function fetchVersesBatch(
   chapterIds: number[],
@@ -249,23 +259,27 @@ export async function fetchVersesBatch(
 
   if (missing.length === 0) return result;
 
-  // On Tauri desktop, check local SQLite first for offline-downloaded chapters
-  let remoteMissing = missing;
-  if (isTauri()) {
-    const stillMissing: number[] = [];
-    const localChecks = await Promise.all(
-      missing.map(async (chId) => ({ chId, verses: await tryLocalVerses(chId, translationId) })),
-    );
-    for (const { chId, verses } of localChecks) {
-      if (verses && verses.length > 0) {
-        verseCache.set(`${translationId}:${chId}`, verses);
-        result.set(chId, verses);
-      } else {
-        stillMissing.push(chId);
-      }
+  // Check local offline storage (Tauri SQLite + IndexedDB) before hitting Supabase
+  const stillMissing: number[] = [];
+  const localChecks = await Promise.all(
+    missing.map(async (chId) => {
+      const sqlVerses = isTauri() ? await tryLocalVerses(chId, translationId) : null;
+      const verses =
+        sqlVerses && sqlVerses.length > 0
+          ? sqlVerses
+          : await getOfflineChapterVerses(chId, translationId);
+      return { chId, verses };
+    }),
+  );
+  for (const { chId, verses } of localChecks) {
+    if (verses && verses.length > 0) {
+      verseCache.set(`${translationId}:${chId}`, verses);
+      result.set(chId, verses);
+    } else {
+      stillMissing.push(chId);
     }
-    remoteMissing = stillMissing;
   }
+  const remoteMissing = stillMissing;
 
   if (remoteMissing.length === 0) return result;
 

@@ -3,7 +3,7 @@ use rusqlite::params;
 use tauri::State;
 
 use crate::db::Database;
-use crate::models::{Book, Chapter, LocalSearchResult, Verse};
+use crate::models::{Book, Chapter, LocalSearchResult, Translation, Verse};
 
 /// Escapes user text for safe FTS5 phrase/token matching.
 fn build_fts_query(raw: &str) -> String {
@@ -112,6 +112,172 @@ pub async fn get_verses(
             .map_err(|e| e.to_string())?;
 
         Ok(verses)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_translation_metadata(
+    db: State<'_, Database>,
+    translation: Translation,
+    books: Vec<Book>,
+) -> Result<(), String> {
+    let conn_arc = Arc::clone(&db.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        tx.execute(
+            "INSERT INTO translations (id, abbreviation, title, language, license, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+               abbreviation = excluded.abbreviation,
+               title = excluded.title,
+               language = excluded.language,
+               license = excluded.license",
+            params![
+                translation.id,
+                translation.abbreviation,
+                translation.title,
+                translation.language,
+                translation.license,
+                translation.created_at,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO books (id, name, abbreviation, category, testament, history, chapter_count, book_order)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     ON CONFLICT(name) DO UPDATE SET
+                       abbreviation = excluded.abbreviation,
+                       category = excluded.category,
+                       testament = excluded.testament,
+                       history = excluded.history,
+                       chapter_count = excluded.chapter_count,
+                       book_order = excluded.book_order",
+                )
+                .map_err(|e| e.to_string())?;
+
+            for b in books {
+                stmt.execute(params![
+                    b.id,
+                    b.name,
+                    b.abbreviation,
+                    b.category,
+                    b.testament,
+                    b.history,
+                    b.chapter_count,
+                    b.book_order,
+                ])
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_chapters_batch(
+    db: State<'_, Database>,
+    chapters: Vec<Chapter>,
+) -> Result<(), String> {
+    if chapters.is_empty() {
+        return Ok(());
+    }
+    let conn_arc = Arc::clone(&db.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO chapters (id, book_id, number)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(id) DO UPDATE SET
+                       book_id = excluded.book_id,
+                       number = excluded.number",
+                )
+                .map_err(|e| e.to_string())?;
+
+            for ch in chapters {
+                let _ = stmt.execute(params![ch.id, ch.book_id, ch.number]);
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_verses_batch(
+    db: State<'_, Database>,
+    verses: Vec<Verse>,
+) -> Result<(), String> {
+    if verses.is_empty() {
+        return Ok(());
+    }
+    let conn_arc = Arc::clone(&db.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO verses (id, chapter_id, translation_id, number, text)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(chapter_id, translation_id, number) DO UPDATE SET
+                       text = excluded.text",
+                )
+                .map_err(|e| e.to_string())?;
+
+            for v in verses {
+                let _ = stmt.execute(params![
+                    v.id,
+                    v.chapter_id,
+                    v.translation_id,
+                    v.number,
+                    v.text,
+                ]);
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_translation_offline(
+    db: State<'_, Database>,
+    translation_id: i64,
+) -> Result<(), String> {
+    let conn_arc = Arc::clone(&db.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = conn_arc.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM verses WHERE translation_id = ?1",
+            params![translation_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM translations WHERE id = ?1",
+            params![translation_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?

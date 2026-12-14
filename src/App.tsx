@@ -1,14 +1,15 @@
-import { lazy, Suspense, useState, useEffect } from "react";
-import { createHashRouter, RouterProvider, Navigate } from "react-router-dom";
+import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
+import { createHashRouter, RouterProvider, Navigate, type RouteObject } from "react-router-dom";
 import { AppLayout } from "@components/shell/AppLayout";
 import { Auth } from "@/pages/Auth";
 import { RouteError } from "@/pages/RouteError";
 import { ErrorBoundary } from "@components/primitives/ErrorBoundary";
 import { supabase } from "@/lib/supabase";
 
-const Search = lazy(() => import("@/pages/Search").then((m) => ({ default: m.Search })));
 const Settings = lazy(() => import("@/pages/Settings").then((m) => ({ default: m.Settings })));
-const UILibrary = lazy(() => import("@/pages/UILibrary").then((m) => ({ default: m.UILibrary })));
+const UILibrary = import.meta.env.DEV
+  ? lazy(() => import("@/pages/UILibrary").then((m) => ({ default: m.UILibrary })))
+  : null;
 
 function RouteSpinner() {
   return (
@@ -43,31 +44,64 @@ function Launcher() {
   return <Navigate to={destination} replace />;
 }
 
-const router = createHashRouter([
-  {
-    path: "/ui-library",
-    element: (
-      <Suspense fallback={<RouteSpinner />}>
-        <UILibrary />
-      </Suspense>
-    ),
-    errorElement: <RouteError />,
-  },
+/**
+ * Auth gate for `/app` and all child routes — guest mode is disabled;
+ * every user must hold an active Supabase session.
+ */
+function RequireAuth({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<"checking" | "authed" | "unauthed">("checking");
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (active) setStatus(session ? "authed" : "unauthed");
+      })
+      .catch(() => {
+        if (active) setStatus("unauthed");
+      });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setStatus(session ? "authed" : "unauthed");
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  if (status === "checking") return <RouteSpinner />;
+  if (status === "unauthed") return <Navigate to="/auth" replace />;
+  return <>{children}</>;
+}
+
+const routes: RouteObject[] = [
+  ...(import.meta.env.DEV && UILibrary
+    ? [
+        {
+          path: "/ui-library",
+          element: (
+            <Suspense fallback={<RouteSpinner />}>
+              <UILibrary />
+            </Suspense>
+          ),
+          errorElement: <RouteError />,
+        },
+      ]
+    : []),
   { path: "/auth", element: <Auth />, errorElement: <RouteError /> },
   { path: "/", element: <Launcher />, errorElement: <RouteError /> },
   {
     path: "/app",
-    element: <AppLayout />,
+    element: (
+      <RequireAuth>
+        <AppLayout />
+      </RequireAuth>
+    ),
     errorElement: <RouteError />,
     children: [
-      {
-        path: "search",
-        element: (
-          <Suspense fallback={<RouteSpinner />}>
-            <Search />
-          </Suspense>
-        ),
-      },
       {
         path: "settings",
         element: (
@@ -78,7 +112,10 @@ const router = createHashRouter([
       },
     ],
   },
-]);
+  { path: "*", element: <Navigate to="/" replace /> },
+];
+
+const router = createHashRouter(routes);
 
 function App() {
   useEffect(() => {
