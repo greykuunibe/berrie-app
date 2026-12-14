@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { supabase } from "@/lib/supabase";
+import { useRecentStore } from "@/stores/recent.store";
 import {
   DEFAULT_NOTE_META,
   type Note,
@@ -779,6 +780,12 @@ export const useNotesStore = create<NotesStore>()(
           set({ currentNote: null, blocks: [] });
           return;
         }
+        useRecentStore.getState().addRecent({
+          id: note.id,
+          type: "note",
+          label: note.title.trim() || "Untitled",
+          params: { noteId: note.id },
+        });
         const cached = get().blocksByNote[note.id] ?? [];
         set({ currentNote: note, blocks: cached });
       },

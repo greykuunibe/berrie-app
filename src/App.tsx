@@ -4,6 +4,7 @@ import { AppLayout } from "@components/shell/AppLayout";
 import { Auth } from "@/pages/Auth";
 import { RouteError } from "@/pages/RouteError";
 import { ErrorBoundary } from "@components/primitives/ErrorBoundary";
+import { Toaster } from "@components/primitives";
 import { supabase } from "@/lib/supabase";
 
 const UILibrary = import.meta.env.DEV
@@ -118,7 +119,10 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <RouterProvider router={router} />
+      <>
+        <RouterProvider router={router} />
+        <Toaster />
+      </>
     </ErrorBoundary>
   );
 }

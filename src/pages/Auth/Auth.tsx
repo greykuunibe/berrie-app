@@ -1,11 +1,12 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShaderBackground } from "@components/primitives/ShaderBackground";
-import { Button } from "@components/primitives";
+import { Button, Loading } from "@components/primitives";
 import { Input } from "@components/primitives";
 import { OTPInput } from "@components/primitives";
 import { Mail, ChevronLeft } from "@Icons";
 import { supabase } from "@/lib/supabase";
+import { toast } from "@/lib/toast";
 
 type Step = "welcome" | "email" | "otp" | "name";
 
@@ -31,6 +32,7 @@ export function Auth() {
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [resent, setResent] = useState(false);
 
   const inFlightRef = useRef(false);
@@ -113,6 +115,7 @@ export function Auth() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setIsLoading(true);
+    setIsVerifyingOtp(true);
     setError(null);
     try {
       const { error: verifyError, data } = await supabase.auth.verifyOtp({
@@ -121,10 +124,13 @@ export function Auth() {
         type: "email",
       });
       if (verifyError) {
+        setIsVerifyingOtp(false);
         setError(friendlyAuthError(verifyError.message));
         setOtp(["", "", "", "", "", ""]);
         return;
       }
+
+      toast.dismiss();
 
       if (data.user) {
         const { data: profile, error: profileErr } = await supabase
@@ -139,8 +145,12 @@ export function Auth() {
         }
       }
 
-      schedule(() => setStep("name"), 400);
+      schedule(() => {
+        setIsVerifyingOtp(false);
+        setStep("name");
+      }, 400);
     } catch {
+      setIsVerifyingOtp(false);
       setError("Connection error. Check your internet and try again.");
       setOtp(["", "", "", "", "", ""]);
     } finally {
@@ -202,10 +212,13 @@ export function Auth() {
         <ShaderBackground className="absolute inset-0" />
 
         <div className="relative z-10 flex items-center justify-center h-full">
-          <div
-            className="relative flex flex-col items-center justify-center bg-surface-1 border border-border-gray-1 card-shadow rounded-2xl overflow-hidden"
-            style={{ width: 500, minHeight: 520, padding: "64px 32px" }}
-          >
+          {step === "otp" && isVerifyingOtp ? (
+            <Loading />
+          ) : (
+            <div
+              className="relative flex flex-col items-center justify-center bg-surface-1 border border-border-gray-1 card-shadow rounded-2xl overflow-hidden"
+              style={{ width: 500, minHeight: 520, padding: "64px 32px" }}
+            >
 
             {/* STEP 1 — Welcome */}
             {step === "welcome" && (
@@ -366,7 +379,8 @@ export function Auth() {
               </form>
             )}
 
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

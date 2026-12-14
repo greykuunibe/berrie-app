@@ -16,9 +16,9 @@ export function RecentItemsList({
   onSelect,
 }: RecentItemsListProps) {
   return (
-    <div className="flex flex-col gap-1 px-2 py-2">
-      <h3 className="px-2 text-xs font-semibold text-text-muted">
-        Recently opened
+    <div className="flex flex-col gap-1">
+      <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">
+        Recently Opened
       </h3>
       <div className="flex flex-col gap-1">
         {items.map((item) => {

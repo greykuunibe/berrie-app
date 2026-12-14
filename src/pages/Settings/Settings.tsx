@@ -882,7 +882,7 @@ export function SettingsDialog() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           onClick={closeSettingsDialog}
-          className="fixed inset-0 z-1000 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+          className="fixed inset-0 z-1000 flex items-center justify-center px-50 py-10 bg-black/25 backdrop-blur-[2px]"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 8 }}
@@ -890,7 +890,7 @@ export function SettingsDialog() {
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex w-[820px] max-w-[94vw] h-[580px] max-h-[86vh] rounded-2xl bg-surface-0 border border-border-gray-1 element-box-shadow overflow-hidden"
+            className="relative flex w-full h-full rounded-2xl bg-surface-0 border border-border-gray-1 element-box-shadow overflow-hidden"
           >
             {/* Close button */}
             <div className="absolute top-3.5 right-3.5 z-10">

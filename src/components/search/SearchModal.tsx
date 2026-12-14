@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
-import { Icon, MenuItem } from "@components/primitives";
+import { useEffect, useMemo, useState } from "react";
+import { FeatureCover, Icon, MenuItem, VerseCard } from "@components/primitives";
+import { SearchResultsSkeleton } from "./SearchResultsSkeleton";
 import { useBibleStore } from "@/stores/bible.store";
 import { useNotesStore } from "@/stores/notes.store";
 import { useRecentStore } from "@/stores/recent.store";
+import { useSearchStore } from "@/stores/search.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import type { RecentItem } from "@/stores/recent.store";
 import { RecentItemsList } from "./RecentItemsList";
@@ -24,6 +26,12 @@ export interface SearchModalActionItem {
   searchText?: string;
   icon?: IconComponent;
   category?: SearchModalCategory;
+  kind?: "note" | "verse" | "action";
+  verse?: {
+    reference: string;
+    text: string;
+    translation?: string;
+  };
   onClick?: () => void;
 }
 
@@ -41,10 +49,10 @@ export interface SearchModalProps {
 }
 
 const DEFAULT_ACTIONS: SearchModalActionItem[] = [
-  { id: "open-genesis", label: "Genesis 1 — In the beginning", icon: Bible, category: "bible" },
-  { id: "open-psalms", label: "Psalms 23 — The Lord is my shepherd", icon: Bible, category: "bible" },
-  { id: "open-sermon", label: "Sunday Sermon Outline", icon: Notes, category: "notes" },
-  { id: "open-study", label: "Creation & Covenant Study", icon: Notes, category: "notes" },
+  { id: "verse:genesis-1-1", label: "Genesis 1 — In the beginning", icon: Bible, category: "bible", kind: "verse", verse: { reference: "Genesis 1:1", text: "In the beginning, God created the heaven and the earth." } },
+  { id: "verse:psalms-23-1", label: "Psalms 23 — The Lord is my shepherd", icon: Bible, category: "bible", kind: "verse", verse: { reference: "Psalms 23:1", text: "The Lord is my shepherd; I shall not want." } },
+  { id: "open-sermon", label: "Sunday Sermon Outline", icon: Notes, category: "notes", kind: "note" },
+  { id: "open-study", label: "Creation & Covenant Study", icon: Notes, category: "notes", kind: "note" },
   { id: "open-commentary", label: "Matthew Henry Commentary", icon: Resources, category: "resources" },
 ];
 
@@ -74,11 +82,14 @@ export function SearchModal({
   const category =
     controlledCategory !== undefined ? controlledCategory : internalCategory;
   const books = useBibleStore((s) => s.books);
+  const loadBooks = useBibleStore((s) => s.loadBooks);
+  const isLoadingBooks = useBibleStore((s) => s.isLoadingBooks);
   const notes = useNotesStore((s) => s.notes);
   const selectNote = useNotesStore((s) => s.selectNote);
   const openTab = useTabsStore((s) => s.openTab);
   const recents = useRecentStore((s) => s.items);
   const addRecent = useRecentStore((s) => s.addRecent);
+  const isSearching = useSearchStore((s) => s.isSearching);
   const recentItems = useMemo(
     () =>
       recents
@@ -90,6 +101,24 @@ export function SearchModal({
         .slice(0, 6),
     [recents, notes],
   );
+
+  const activeNoteIds = useMemo(
+    () => new Set(notes.filter((note) => !note.is_deleted).map((note) => note.id)),
+    [notes],
+  );
+  const matchingBooks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || category !== "bible") return [];
+    return books
+      .filter((book) => `${book.name} ${book.abbreviation}`.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [books, category, query]);
+
+  useEffect(() => {
+    if (query.trim() && category === "bible" && books.length === 0) {
+      void loadBooks();
+    }
+  }, [books.length, category, loadBooks, query]);
 
   function handleQuery(next: string) {
     if (controlledQuery === undefined) setInternalQuery(next);
@@ -112,7 +141,11 @@ export function SearchModal({
       openTab({ type: "reader", label: item.label, params: item.params });
     } else {
       const note = notes.find((candidate) => candidate.id === item.id && !candidate.is_deleted);
-      if (note) selectNote(note);
+      if (!note) {
+        onRecentSelect?.(item);
+        return;
+      }
+      selectNote(note);
       openTab({
         type: "notes-list",
         label: "Notes",
@@ -122,21 +155,62 @@ export function SearchModal({
     onRecentSelect?.(item);
   }
 
+  function handleOpenBook(book: (typeof books)[number]) {
+    const item = {
+      id: String(book.id),
+      type: "book" as const,
+      label: book.name,
+      params: { bookId: String(book.id) },
+    };
+    addRecent(item);
+    openTab({ type: "reader", label: book.name, params: item.params });
+    onRecentSelect?.({ ...item, openedAt: Date.now() });
+  }
+
+  function handleSelectAction(item: SearchModalActionItem) {
+    if (item.id.startsWith("note:")) {
+      const noteId = item.id.slice(5);
+      const noteIsActive = useNotesStore
+        .getState()
+        .notes.some((note) => note.id === noteId && !note.is_deleted);
+      if (!noteIsActive) return;
+    }
+    item.onClick?.();
+    onSelectAction?.(item);
+  }
+
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    if (category === "bible" && matchingBooks[0]) {
+      event.preventDefault();
+      handleOpenBook(matchingBooks[0]);
+      return;
+    }
+    if (filteredActions[0]) {
+      event.preventDefault();
+      handleSelectAction(filteredActions[0]);
+    }
+  }
+
   const filteredActions = useMemo(() => {
     const q = query.trim().toLowerCase();
     return actions.filter((item) => {
+      if (item.id.startsWith("note:") && !activeNoteIds.has(item.id.slice(5))) {
+        return false;
+      }
+      if (item.category && item.category !== category) return false;
       if (q) {
         const haystack = `${item.label} ${item.searchText ?? ""}`.toLowerCase();
         return haystack.includes(q);
       }
       return !item.category || item.category === category;
     });
-  }, [actions, query, category]);
+  }, [actions, activeNoteIds, query, category]);
 
   return (
     <div
       className={[
-        "flex flex-col gap-4 w-180 max-w-full max-h-[calc(100vh-6rem)] overflow-y-auto p-4 rounded-xl",
+        "flex min-h-20 max-h-[50dvh] w-180 max-w-full flex-col gap-4 overflow-hidden rounded-xl p-4",
         "bg-surface-1 border border-border-gray-1 element-box-shadow",
         className,
       ]
@@ -151,29 +225,28 @@ export function SearchModal({
           autoFocus={autoFocus}
           value={query}
           onChange={(e) => handleQuery(e.target.value)}
+          onKeyDown={handleInputKeyDown}
           placeholder={placeholder}
           className="flex-1 min-w-0 bg-transparent text-sm text-text-primary placeholder:text-text-muted outline-none"
         />
       </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto">
       {query.trim() ? (
         <>
           {/* NavGroup 1: Categories */}
           <div className="flex flex-col gap-1 w-full">
             <MenuItem
-              icon={Bible}
               label="Bible"
               variant={category === "bible" ? "hovered" : "ghost"}
               onClick={() => handleCategory("bible")}
             />
             <MenuItem
-              icon={Notes}
               label="Notes"
               variant={category === "notes" ? "hovered" : "ghost"}
               onClick={() => handleCategory("notes")}
             />
             <MenuItem
-              icon={Resources}
               label="Resources"
               variant={category === "resources" ? "hovered" : "ghost"}
               onClick={() => handleCategory("resources")}
@@ -183,25 +256,80 @@ export function SearchModal({
           <div className="w-full h-px bg-border-gray-1" role="separator" />
 
           {/* NavGroup 2: Results / Panel actions */}
-          <div className="flex flex-col gap-1 w-full">
-            {filteredActions.length > 0 ? (
-              filteredActions.map((item) => (
-                <MenuItem
-                  key={item.id}
-                  icon={item.icon ?? Notes}
-                  label={item.label}
-                  rightIcon={OpenPanel}
-                  onClick={() => {
-                    item.onClick?.();
-                    onSelectAction?.(item);
-                  }}
-                />
-              ))
-            ) : (
+          <div className="flex w-full flex-col gap-1">
+            {category === "bible" && matchingBooks.length > 0 && (
+              <>
+                <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Bible</h3>
+                {matchingBooks.map((book) => (
+                  <button
+                    key={`book:${book.id}`}
+                    type="button"
+                    aria-label={`Open ${book.name}`}
+                    className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                    onClick={() => handleOpenBook(book)}
+                  >
+                    <FeatureCover
+                      type="bible"
+                      size="xs"
+                      title={book.name}
+                      abbreviation={book.abbreviation}
+                    />
+                    <span className="min-w-0 truncate text-sm text-text-primary">{book.name}</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {category === "notes" && filteredActions.some((item) => item.kind === "note") && (
+              <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Notes</h3>
+            )}
+            {category === "bible" && filteredActions.some((item) => item.kind === "verse") && (
+              <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Verses</h3>
+            )}
+            {category === "bible" && (isSearching || (isLoadingBooks && books.length === 0)) ? (
+              <SearchResultsSkeleton rows={3} />
+            ) : filteredActions.length > 0 ? (
+              filteredActions.map((item) => {
+                if (item.kind === "note") {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={`Open note ${item.label}`}
+                      className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                      onClick={() => handleSelectAction(item)}
+                    >
+                      <FeatureCover type="note" size="xs" title="" />
+                      <span className="min-w-0 truncate text-sm text-text-primary">{item.label}</span>
+                    </button>
+                  );
+                }
+                if (item.kind === "verse" && item.verse) {
+                  return (
+                    <VerseCard
+                      key={item.id}
+                      reference={item.verse.reference}
+                      translation={item.verse.translation}
+                      text={item.verse.text}
+                      fullWidth
+                      onReferenceClick={() => handleSelectAction(item)}
+                    />
+                  );
+                }
+                return (
+                  <MenuItem
+                    key={item.id}
+                    icon={item.icon ?? Notes}
+                    label={item.label}
+                    rightIcon={OpenPanel}
+                    onClick={() => handleSelectAction(item)}
+                  />
+                );
+              })
+            ) : !matchingBooks.length && !isSearching && !(isLoadingBooks && books.length === 0) ? (
               <p className="px-2 py-3 text-sm text-text-muted text-center">
                 No matches for "{query}"
               </p>
-            )}
+            ) : null}
           </div>
         </>
       ) : recentItems.length > 0 ? (
@@ -216,6 +344,12 @@ export function SearchModal({
           No recently opened items
         </p>
       )}
+      </div>
+      <div className="-mx-4 -mb-4 mt-auto flex shrink-0 items-center justify-end gap-2 border-t border-border-gray-1 bg-surface-0 px-4 py-3 text-xs text-text-muted">
+        <span>Press</span>
+        <kbd className="rounded border border-border-gray-1 bg-surface-1 px-1.5 py-0.5 font-medium text-text-primary">Enter</kbd>
+        <span>to open the first result</span>
+      </div>
     </div>
   );
 }

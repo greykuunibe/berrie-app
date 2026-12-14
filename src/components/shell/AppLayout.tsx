@@ -5,11 +5,11 @@ import { WindowTitleBar } from "./WindowTitleBar";
 import { NavBreadcrumb } from "./NavBreadcrumb";
 import { TopBar } from "./TopBar";
 import { ProfilePill } from "./ProfilePill";
-import { NotePathBreadcrumb, NoteHeaderActions } from "./NoteHeaderBar";
+import { NoteHeaderActions } from "./NoteHeaderBar";
 import { useSidePanelStore } from "@/stores/sidePanel.store";
 import { useReaderUIStore } from "@/stores/readerUI.store";
 import { useNotesStore } from "@/stores/notes.store";
-import { Button, FooterBlur, Toaster } from "@components/primitives";
+import { Button, FooterBlur } from "@components/primitives";
 import { SearchBar } from "./SearchBar";
 import { PanelLeft, PanelRight } from "lucide-react";
 import { useTabsStore } from "@/stores/tabs.store";
@@ -72,7 +72,6 @@ export function AppLayout() {
 
   return (
     <>
-      <Toaster />
       <SettingsDialog />
       <WindowTitleBar />
       <div className={`flex gap-2 w-full px-2 bg-surface-2 ${isTauri() ? "h-[calc(100vh-35px)] pb-2 pt-0 " : "h-screen py-2 "}`}>
@@ -80,11 +79,11 @@ export function AppLayout() {
           <TopBar
             left={<NavBreadcrumb />}
             center={
-              activeNote ? (
-                <NotePathBreadcrumb note={activeNote} />
-              ) : (
-                <SearchBar className="w-[clamp(160px,25vw,384px)]" />
-              )
+              <SearchBar
+                className="w-[clamp(160px,35vw,480px)]"
+                placeholder={activeNote ? activeNote.title.trim() || "Untitled" : "Search"}
+                centerPlaceholder={Boolean(activeNote)}
+              />
             }
             right={
               <div className="flex items-center gap-2">
