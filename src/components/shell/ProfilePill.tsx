@@ -11,7 +11,8 @@ import {
   ChevronDown,
   Download,
 } from "@Icons";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useUserInitials } from "@/hooks/useCurrentUser";
+import { useTabsStore } from "@/stores/tabs.store";
 import { Menu, MenuDivider } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
 import { supabase } from "@/lib/supabase";
@@ -74,44 +75,44 @@ export function ProfileIconButton({
 }
 
 function ProfileMenu({ onClose }: { onClose: () => void }) {
-  const { user } = useCurrentUser();
   const navigate = useNavigate();
+  const openTab = useTabsStore((s) => s.openTab);
+
+  const openSettings = (section: "profile" | "storage" | "downloads" | "sync" | "support") => {
+    onClose();
+    navigate(`/app/settings?section=${section}`);
+  };
+
+  const openBibleLibrary = () => {
+    openTab({ type: "bible-library", label: "Bible Library", params: {} });
+    onClose();
+    navigate("/app");
+  };
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     toast.info("Signed out");
     onClose();
-    navigate("/auth");
-  };
-
-  const handleSignIn = () => {
-    onClose();
-    navigate("/auth");
+    navigate("/auth", { replace: true });
   };
 
   return (
     <Menu>
-      {user && <MenuItem icon={Profile} label="Profile" onClick={onClose} />}
-      <MenuItem icon={Storage} label="Storage" onClick={onClose} />
-      <MenuItem icon={Download} label="Downloads" onClick={onClose} />
-      <MenuItem icon={Sync} label="Sync" onClick={onClose} />
-      <MenuItem icon={Mail} label="Support" onClick={onClose} />
-      <MenuItem icon={Bible} label="Bible" onClick={onClose} />
+      <MenuItem icon={Profile} label="Profile" onClick={() => openSettings("profile")} />
+      <MenuItem icon={Storage} label="Storage" onClick={() => openSettings("storage")} />
+      <MenuItem icon={Download} label="Downloads" onClick={() => openSettings("downloads")} />
+      <MenuItem icon={Sync} label="Sync" onClick={() => openSettings("sync")} />
+      <MenuItem icon={Mail} label="Support" onClick={() => openSettings("support")} />
+      <MenuItem icon={Bible} label="Bible" onClick={openBibleLibrary} />
       <MenuDivider />
-      {user ? (
-        <MenuItem icon={SignOut} label="Sign out" onClick={handleSignOut} danger />
-      ) : (
-        <MenuItem icon={Profile} label="Sign in" onClick={handleSignIn} />
-      )}
+      <MenuItem icon={SignOut} label="Sign out" onClick={() => void handleSignOut()} danger />
     </Menu>
   );
 }
 
 export function ProfilePill() {
   const [open, setOpen] = useState(false);
-  const { user } = useCurrentUser();
-
-  const initials = user?.email ? user.email.slice(0, 2).toUpperCase() : undefined;
+  const initials = useUserInitials();
 
   return (
     <div className="relative">

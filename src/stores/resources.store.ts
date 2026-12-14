@@ -20,10 +20,27 @@ import {
   fetchCrossReferencesForChapter,
   fetchChaptersBatch,
   fetchVersesBatch,
+  clearBibleCaches,
 } from "@/lib/bible.service";
+import {
+  clearAllOfflineDownloads,
+  downloadCommentaryOffline,
+  downloadTranslationOffline,
+  listOfflineDownloads,
+  removeCommentaryOffline,
+  removeTranslationOffline,
+  type DownloadProgress,
+} from "@/lib/offline.service";
+import type {
+  OfflineCommentaryMeta,
+  OfflineTranslationMeta,
+} from "@/lib/offline.db";
 import { LRUCache } from "@/lib/cache";
 import { useBibleStore } from "@/stores/bible.store";
 import { toast } from "@/lib/toast";
+
+// Active AbortControllers keyed by `translation:${id}` or `commentary:${id}`
+const activeDownloads = new Map<string, AbortController>();
 
 export type ResourceTab = "commentary" | "concordance" | "compare";
 
@@ -151,10 +168,19 @@ interface ResourcesStore {
   isLoadingResources: boolean;
   error: string | null;
 
-  /** IDs of translations marked for local storage */
+  /** IDs of translations stored offline on this device */
   localTranslationIds: number[];
-  /** IDs of other resources (commentaries, lexicons…) marked for local storage */
+  /** IDs of commentaries stored offline on this device */
+  localCommentaryIds: number[];
+  /** IDs of other resources stored offline on this device */
   localResourceIds: number[];
+  /** Detailed offline metadata per downloaded translation */
+  downloadedTranslations: Record<number, OfflineTranslationMeta>;
+  /** Detailed offline metadata per downloaded commentary */
+  downloadedCommentaries: Record<number, OfflineCommentaryMeta>;
+  /** Active download progress keyed by `translation:${id}` or `commentary:${id}` */
+  downloadProgress: Record<string, DownloadProgress>;
+  offlineHydrated: boolean;
 
   // Actions
   loadResources: (type?: ResourceType) => Promise<void>;
@@ -173,13 +199,22 @@ interface ResourcesStore {
   loadCrossRefsForChapter: (bookId: number, chapterNum: number) => Promise<void>;
   prefetchCrossRefsForChapter: (bookId: number, chapterNum: number) => void;
 
+  hydrateOfflineDownloads: () => Promise<void>;
+  cancelDownload: (key: string) => void;
+  clearAllDownloads: () => Promise<void>;
+  clearMemoryCaches: () => void;
+
   isTranslationLocal: (id: number) => boolean;
-  downloadTranslation: (id: number) => void;
-  removeTranslation: (id: number) => void;
+  downloadTranslation: (id: number) => Promise<void>;
+  removeTranslation: (id: number) => Promise<void>;
+
+  isCommentaryLocal: (id: number) => boolean;
+  downloadCommentary: (id: number) => Promise<void>;
+  removeCommentary: (id: number) => Promise<void>;
 
   isResourceLocal: (id: number) => boolean;
-  downloadResource: (id: number) => void;
-  removeResource: (id: number) => void;
+  downloadResource: (id: number) => Promise<void>;
+  removeResource: (id: number) => Promise<void>;
 }
 
 export const useResourcesStore = create<ResourcesStore>()(
@@ -210,7 +245,12 @@ export const useResourcesStore = create<ResourcesStore>()(
       isLoadingResources: false,
       error: null,
       localTranslationIds: [],
+      localCommentaryIds: [],
       localResourceIds: [],
+      downloadedTranslations: {},
+      downloadedCommentaries: {},
+      downloadProgress: {},
+      offlineHydrated: false,
       crossRefs: [],
       crossRefVerseTexts: {},
       isLoadingCrossRefs: false,
@@ -406,53 +446,273 @@ export const useResourcesStore = create<ResourcesStore>()(
       setActiveTab: (tab) => set({ activeTab: tab }),
       clearError: () => set({ error: null }),
 
-      isTranslationLocal: (id) => get().localTranslationIds.includes(id),
-      downloadTranslation: (id) => {
-        const translations = useBibleStore.getState().translations;
-        const name = translations.find((t) => t.id === id)?.abbreviation ?? "Translation";
-        set((state) => ({
-          localTranslationIds: state.localTranslationIds.includes(id)
-            ? state.localTranslationIds
-            : [...state.localTranslationIds, id],
-        }));
-        toast.success(`${name} saved for offline queue`);
+      hydrateOfflineDownloads: async () => {
+        try {
+          const { translations, commentaries } = await listOfflineDownloads();
+          const downloadedTranslations: Record<number, OfflineTranslationMeta> = {};
+          const downloadedCommentaries: Record<number, OfflineCommentaryMeta> = {};
+          for (const t of translations) downloadedTranslations[t.id] = t;
+          for (const c of commentaries) downloadedCommentaries[c.id] = c;
+
+          set({
+            localTranslationIds: translations.map((t) => t.id),
+            localCommentaryIds: commentaries.map((c) => c.id),
+            downloadedTranslations,
+            downloadedCommentaries,
+            offlineHydrated: true,
+          });
+        } catch {
+          set({ offlineHydrated: true });
+        }
       },
-      removeTranslation: (id) => {
+
+      cancelDownload: (key) => {
+        const controller = activeDownloads.get(key);
+        if (controller) {
+          controller.abort();
+          activeDownloads.delete(key);
+        }
+        set((state) => {
+          const next = { ...state.downloadProgress };
+          delete next[key];
+          return { downloadProgress: next };
+        });
+      },
+
+      clearAllDownloads: async () => {
+        for (const controller of activeDownloads.values()) {
+          controller.abort();
+        }
+        activeDownloads.clear();
+        await clearAllOfflineDownloads();
+        set({
+          localTranslationIds: [],
+          localCommentaryIds: [],
+          localResourceIds: [],
+          downloadedTranslations: {},
+          downloadedCommentaries: {},
+          downloadProgress: {},
+        });
+        toast.info("All offline downloads removed");
+      },
+
+      clearMemoryCaches: () => {
+        commentaryLRU.clear();
+        crossRefLRU.clear();
+        clearBibleCaches();
+        toast.success("Reading cache cleared");
+      },
+
+      isTranslationLocal: (id) => get().localTranslationIds.includes(id),
+      downloadTranslation: async (id) => {
+        const key = `translation:${id}`;
+        if (activeDownloads.has(key)) return;
+
+        let translations = useBibleStore.getState().translations;
+        if (translations.length === 0) {
+          await useBibleStore.getState().loadTranslations();
+          translations = useBibleStore.getState().translations;
+        }
+        const translation = translations.find((t) => t.id === id);
+        if (!translation) {
+          toast.error("Translation not found");
+          return;
+        }
+
+        const controller = new AbortController();
+        activeDownloads.set(key, controller);
+        toast.info(`Downloading ${translation.abbreviation} for offline use…`);
+
+        try {
+          const meta = await downloadTranslationOffline(
+            translation,
+            (progress) => {
+              set((state) => ({
+                downloadProgress: { ...state.downloadProgress, [key]: progress },
+              }));
+            },
+            controller.signal,
+          );
+
+          set((state) => {
+            const nextProgress = { ...state.downloadProgress };
+            delete nextProgress[key];
+            return {
+              localTranslationIds: state.localTranslationIds.includes(id)
+                ? state.localTranslationIds
+                : [...state.localTranslationIds, id],
+              downloadedTranslations: {
+                ...state.downloadedTranslations,
+                [id]: meta,
+              },
+              downloadProgress: nextProgress,
+            };
+          });
+          toast.success(
+            `${translation.abbreviation} downloaded (${meta.verseCount.toLocaleString()} verses)`,
+          );
+        } catch (err) {
+          const isAbort = err instanceof DOMException && err.name === "AbortError";
+          set((state) => {
+            const nextProgress = { ...state.downloadProgress };
+            delete nextProgress[key];
+            return { downloadProgress: nextProgress };
+          });
+          if (isAbort) {
+            toast.info(`${translation.abbreviation} download cancelled`);
+          } else {
+            toast.error(`Failed to download ${translation.abbreviation}`);
+          }
+        } finally {
+          activeDownloads.delete(key);
+        }
+      },
+
+      removeTranslation: async (id) => {
+        const key = `translation:${id}`;
+        activeDownloads.get(key)?.abort();
+        activeDownloads.delete(key);
+
         const translations = useBibleStore.getState().translations;
-        const name = translations.find((t) => t.id === id)?.abbreviation ?? "Translation";
-        set((state) => ({
-          localTranslationIds: state.localTranslationIds.filter((i) => i !== id),
-        }));
+        const name =
+          translations.find((t) => t.id === id)?.abbreviation ??
+          get().downloadedTranslations[id]?.abbreviation ??
+          "Translation";
+
+        await removeTranslationOffline(id);
+        set((state) => {
+          const nextMeta = { ...state.downloadedTranslations };
+          delete nextMeta[id];
+          const nextProgress = { ...state.downloadProgress };
+          delete nextProgress[key];
+          return {
+            localTranslationIds: state.localTranslationIds.filter((i) => i !== id),
+            downloadedTranslations: nextMeta,
+            downloadProgress: nextProgress,
+          };
+        });
         toast.info(`${name} removed from device`);
       },
 
-      isResourceLocal: (id) => get().localResourceIds.includes(id),
-      downloadResource: (id) => {
-        const { resources } = get();
-        const name = resources.find((r) => r.id === id)?.name ?? "Resource";
-        set((state) => ({
-          localResourceIds: state.localResourceIds.includes(id)
-            ? state.localResourceIds
-            : [...state.localResourceIds, id],
-        }));
-        toast.success(`${name} saved for offline queue`);
+      isCommentaryLocal: (id) => get().localCommentaryIds.includes(id),
+      downloadCommentary: async (id) => {
+        const key = `commentary:${id}`;
+        if (activeDownloads.has(key)) return;
+
+        if (get().commentaries.length === 0) {
+          await get().loadCommentaries();
+        }
+        const commentary = get().commentaries.find((c) => c.id === id);
+        if (!commentary) {
+          toast.error("Commentary not found");
+          return;
+        }
+
+        const controller = new AbortController();
+        activeDownloads.set(key, controller);
+        toast.info(`Downloading ${commentary.name} for offline use…`);
+
+        try {
+          const meta = await downloadCommentaryOffline(
+            commentary,
+            (progress) => {
+              set((state) => ({
+                downloadProgress: { ...state.downloadProgress, [key]: progress },
+              }));
+            },
+            controller.signal,
+          );
+
+          set((state) => {
+            const nextProgress = { ...state.downloadProgress };
+            delete nextProgress[key];
+            return {
+              localCommentaryIds: state.localCommentaryIds.includes(id)
+                ? state.localCommentaryIds
+                : [...state.localCommentaryIds, id],
+              downloadedCommentaries: {
+                ...state.downloadedCommentaries,
+                [id]: meta,
+              },
+              downloadProgress: nextProgress,
+            };
+          });
+          toast.success(`${commentary.name} downloaded for offline use`);
+        } catch (err) {
+          const isAbort = err instanceof DOMException && err.name === "AbortError";
+          set((state) => {
+            const nextProgress = { ...state.downloadProgress };
+            delete nextProgress[key];
+            return { downloadProgress: nextProgress };
+          });
+          if (isAbort) {
+            toast.info(`${commentary.name} download cancelled`);
+          } else {
+            toast.error(`Failed to download ${commentary.name}`);
+          }
+        } finally {
+          activeDownloads.delete(key);
+        }
       },
-      removeResource: (id) => {
-        const { resources } = get();
-        const name = resources.find((r) => r.id === id)?.name ?? "Resource";
+
+      removeCommentary: async (id) => {
+        const key = `commentary:${id}`;
+        activeDownloads.get(key)?.abort();
+        activeDownloads.delete(key);
+
+        const name =
+          get().commentaries.find((c) => c.id === id)?.name ??
+          get().downloadedCommentaries[id]?.name ??
+          "Commentary";
+
+        await removeCommentaryOffline(id);
+        set((state) => {
+          const nextMeta = { ...state.downloadedCommentaries };
+          delete nextMeta[id];
+          const nextProgress = { ...state.downloadProgress };
+          delete nextProgress[key];
+          return {
+            localCommentaryIds: state.localCommentaryIds.filter((i) => i !== id),
+            downloadedCommentaries: nextMeta,
+            downloadProgress: nextProgress,
+          };
+        });
+        toast.info(`${name} removed from device`);
+      },
+
+      isResourceLocal: (id) =>
+        get().localResourceIds.includes(id) || get().localCommentaryIds.includes(id),
+      downloadResource: async (id) => {
+        const commentary = get().commentaries.find(
+          (c) => c.id === id || c.resource_id === id,
+        );
+        if (commentary) {
+          await get().downloadCommentary(commentary.id);
+          return;
+        }
+        toast.info("Offline download is currently supported for Bible translations and commentaries");
+      },
+      removeResource: async (id) => {
+        const commentary = get().commentaries.find(
+          (c) => c.id === id || c.resource_id === id,
+        );
+        if (commentary) {
+          await get().removeCommentary(commentary.id);
+          return;
+        }
         set((state) => ({
           localResourceIds: state.localResourceIds.filter((i) => i !== id),
         }));
-        toast.info(`${name} removed from device`);
       },
     }),
     {
       name: "berrie-resources",
       partialize: (state) => ({
-        localTranslationIds: state.localTranslationIds,
-        localResourceIds: state.localResourceIds,
         compareTranslationId: state.compareTranslationId,
       }),
     },
   ),
 );
+
+// Hydrate true downloaded IDs & metadata from IndexedDB on startup
+void useResourcesStore.getState().hydrateOfflineDownloads();

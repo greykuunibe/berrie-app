@@ -25,6 +25,10 @@ fn main() {
             commands::bible::get_books,
             commands::bible::get_chapters,
             commands::bible::get_verses,
+            commands::bible::save_translation_metadata,
+            commands::bible::save_chapters_batch,
+            commands::bible::save_verses_batch,
+            commands::bible::delete_translation_offline,
             commands::bible::full_text_search,
         ])
         .run(tauri::generate_context!())

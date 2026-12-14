@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "berrie-app",
-  "version": "0.1.0",
+  "productName": "Berrie",
+  "version": "1.0.0",
   "identifier": "com.berrie.app",
   "build": {
     "beforeBuildCommand": "pnpm build",
@@ -32,10 +32,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "DeveloperTool",
-    "copyright": "",
-    "shortDescription": "",
-    "longDescription": "",
+    "category": "Reference",
+    "copyright": "Copyright (c) 2026 Berrie",
+    "shortDescription": "Bible study, commentary, and connected notes",
+    "longDescription": "Berrie is a focused Bible study workspace combining scripture reading, commentaries, cross-references, offline downloads, and structured study notes.",
     "externalBin": [],
     "resources": [],
     "icon": [

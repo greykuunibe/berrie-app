@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { supabase } from "@/lib/supabase";
 import {
   DEFAULT_NOTE_META,
@@ -183,6 +183,9 @@ interface NotesStore {
   folders: NoteFolder[];
   isLoadingNotes: boolean;
   isLoadingBlocks: boolean;
+  isSyncing: boolean;
+  lastSyncedAt: string | null;
+  syncError: string | null;
   error: string | null;
 
   // Derived helpers
@@ -199,6 +202,7 @@ interface NotesStore {
   loadNotes: () => Promise<void>;
   loadBlocks: (noteId: string) => Promise<void>;
   loadNotePreviews: (noteIds: string[]) => Promise<void>;
+  syncNow: () => Promise<boolean>;
   createNote: (
     title?: string,
     opts?: {
@@ -269,6 +273,9 @@ export const useNotesStore = create<NotesStore>()(
       ],
       isLoadingNotes: false,
       isLoadingBlocks: false,
+      isSyncing: false,
+      lastSyncedAt: null,
+      syncError: null,
       error: null,
 
       getMeta: (noteId: string) => ({
@@ -1108,15 +1115,99 @@ export const useNotesStore = create<NotesStore>()(
         }
       },
 
+      syncNow: async () => {
+        if (get().isSyncing) return false;
+        set({ isSyncing: true, syncError: null });
+        try {
+          const uid = await getActiveSessionUserId();
+          if (!uid) {
+            set({ isSyncing: false, syncError: "Not signed in" });
+            return false;
+          }
+
+          // Cancel any pending debounced writes — we are pushing latest state now
+          for (const t of pendingBlockSyncTimers.values()) clearTimeout(t);
+          pendingBlockSyncTimers.clear();
+          for (const t of pendingNoteTitleTimers.values()) clearTimeout(t);
+          pendingNoteTitleTimers.clear();
+
+          // Push latest titles & blocks for any locally modified notes
+          const { notes, blocksByNote, currentNote } = get();
+          for (const note of notes) {
+            if (note.is_deleted) continue;
+            try {
+              await updateNoteService(note.id, { title: note.title });
+            } catch {
+              // Note may not yet exist remotely or may have been deleted — continue pulling
+            }
+            const noteBlocks = blocksByNote[note.id] ?? [];
+            for (const block of noteBlocks) {
+              try {
+                await updateBlockService(block.id, {
+                  content: block.content,
+                  position: block.position,
+                  type: block.type,
+                });
+              } catch {
+                // Non-fatal: continue syncing remaining blocks
+              }
+            }
+          }
+
+          // Pull fresh server state for notes & active note blocks
+          await get().loadNotes();
+          if (currentNote) {
+            await get().loadBlocks(currentNote.id);
+          }
+
+          set({
+            isSyncing: false,
+            lastSyncedAt: new Date().toISOString(),
+            syncError: null,
+          });
+          return true;
+        } catch (err) {
+          set({
+            isSyncing: false,
+            syncError: err instanceof Error ? err.message : "Sync failed",
+          });
+          return false;
+        }
+      },
+
       clearError: () => set({ error: null }),
     }),
     {
       name: "berrie-notes-workspace-v1",
+      storage: createJSONStorage(() => ({
+        getItem: (name) => {
+          try {
+            return window.localStorage.getItem(name);
+          } catch {
+            return null;
+          }
+        },
+        setItem: (name, value) => {
+          try {
+            window.localStorage.setItem(name, value);
+          } catch {
+            // Avoid QuotaExceededError crashing the editor when large attachments exist
+          }
+        },
+        removeItem: (name) => {
+          try {
+            window.localStorage.removeItem(name);
+          } catch {
+            // Ignore
+          }
+        },
+      })),
       partialize: (state) => ({
         notes: state.notes,
         blocksByNote: state.blocksByNote,
         metaByNote: state.metaByNote,
         folders: state.folders,
+        lastSyncedAt: state.lastSyncedAt,
       }),
     },
   ),

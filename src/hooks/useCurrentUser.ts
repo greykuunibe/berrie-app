@@ -87,10 +87,41 @@ export function useCurrentUser() {
   return useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot);
 }
 
+/** Updates the signed-in user's full_name in Supabase and refreshes all listeners immediately. */
+export async function updateCurrentUserDisplayName(fullName: string): Promise<void> {
+  const trimmed = fullName.trim();
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
+  if (!user) throw new Error("Not signed in");
+
+  const { error } = await supabase
+    .from("user_profiles")
+    .upsert({ id: user.id, full_name: trimmed });
+  if (error) throw error;
+
+  _displayName = trimmed || null;
+  _loadedProfileUserId = user.id;
+  notify();
+}
+
 /** First letter of first name, falls back to email initial, then "?" */
 export function useUserInitial(): string {
   const { displayName, user } = useCurrentUser();
   if (displayName) return displayName.charAt(0).toUpperCase();
   if (user?.email) return user.email.charAt(0).toUpperCase();
   return "?";
+}
+
+/** Up to 2-letter initials from display name (e.g. "John Doe" -> "JD") or email prefix. */
+export function useUserInitials(): string | undefined {
+  const { displayName, user } = useCurrentUser();
+  if (displayName) {
+    const parts = displayName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    if (parts[0]) return parts[0].slice(0, 2).toUpperCase();
+  }
+  if (user?.email) return user.email.slice(0, 2).toUpperCase();
+  return undefined;
 }

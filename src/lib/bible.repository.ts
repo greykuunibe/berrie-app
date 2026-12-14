@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Book, Chapter, Verse } from "@/types";
+import type { Book, Chapter, Translation, Verse } from "@/types";
 
 export interface LocalSearchResult {
   verses: Verse[];
@@ -7,10 +7,9 @@ export interface LocalSearchResult {
 }
 
 /**
- * Unified desktop local-first read bridge.
- * Attempts local Tauri SQLite reads when running inside the desktop shell
- * and falls back cleanly to `null` (so callers use Supabase) whenever
- * running on the web or when the local SQLite table hasn't been populated yet.
+ * Unified desktop local-first read/write bridge.
+ * Attempts local Tauri SQLite reads/writes when running inside the desktop shell
+ * and falls back cleanly on web (where IndexedDB serves offline storage).
  */
 export async function tryLocalBooks(): Promise<Book[] | null> {
   if (!isTauri()) return null;
@@ -42,6 +41,45 @@ export async function tryLocalVerses(
     return verses.length > 0 ? verses : null;
   } catch {
     return null;
+  }
+}
+
+export async function saveTranslationLocal(
+  translation: Translation,
+  books: Book[],
+): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await invoke("save_translation_metadata", { translation, books });
+  } catch {
+    // Non-fatal: IndexedDB remains available as offline fallback
+  }
+}
+
+export async function saveChaptersLocal(chapters: Chapter[]): Promise<void> {
+  if (!isTauri() || chapters.length === 0) return;
+  try {
+    await invoke("save_chapters_batch", { chapters });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function saveVersesBatchLocal(verses: Verse[]): Promise<void> {
+  if (!isTauri() || verses.length === 0) return;
+  try {
+    await invoke("save_verses_batch", { verses });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function deleteTranslationLocal(translationId: number): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await invoke("delete_translation_offline", { translationId });
+  } catch {
+    // Non-fatal
   }
 }
 

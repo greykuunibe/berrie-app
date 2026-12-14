@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { dedupeInFlight, isMissingRpcError } from "./cache";
+import { getOfflineChapterCommentary } from "./offline.service";
 import type {
   Resource,
   ResourceType,
@@ -68,6 +69,13 @@ export async function fetchCommentaryForChapter(
   return dedupeInFlight(
     `resources:commentary:${commentaryId ?? "all"}:${chapterId}`,
     async (sharedSignal) => {
+      if (commentaryId) {
+        const offlineEntries = await getOfflineChapterCommentary(chapterId, commentaryId);
+        if (offlineEntries && offlineEntries.length > 0) {
+          return offlineEntries;
+        }
+      }
+
       let query = supabase
         .from("commentary_entries")
         .select("*")
