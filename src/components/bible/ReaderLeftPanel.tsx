@@ -109,7 +109,7 @@ export function ReaderLeftPanel({
       />
 
       {/* Tab content */}
-      <div className="flex flex-col flex-1 overflow-y-auto scrollbar-none gap-0.5">
+      <div className="flex flex-col flex-1 overflow-hidden gap-0.5">
         {activeTab === "chapters" && (
           chapterNumbers.length === 0 ? (
             <p className="text-sm px-2 text-text-muted">No chapters available</p>

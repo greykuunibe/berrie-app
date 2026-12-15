@@ -472,25 +472,24 @@ export function UILibrary() {
               <ComponentShowcase
                 id="feature-cover"
                 title="FeatureCover — Bible & Note"
-                description="BibleBookCover (xs, sm, md, lg) and NotePageCover (xs, sm, md, lg)"
+                description="BibleBookCover and NotePageCover (xxs, xs, sm, md, lg)"
                 canvasBg="surface-0"
               >
                 <div className="flex flex-col gap-6 w-full">
                   <div className="flex flex-wrap items-end justify-center gap-5">
+                    <FeatureCover type="bible" size="xxs" title="Gen" />
                     <FeatureCover type="bible" size="xs" title="Gen" />
                     <FeatureCover type="bible" size="sm" title="Genesis" />
-                    <FeatureCover type="bible" size="sm" title="Deuteronomy" abbreviation="Deut" />
                     <FeatureCover type="bible" size="md" title="Psalms" />
-                  </div>
-                  <div className="w-full">
                     <FeatureCover type="bible" size="lg" title="Genesis" />
                   </div>
                   <div className="w-full h-px bg-border-gray-1" />
                   <div className="flex flex-wrap items-end justify-center gap-5">
-                    <FeatureCover type="note" size="xs" title="Mini" />
-                    <FeatureCover type="note" size="sm" title="Quick Note" subtitle="Updated 2 days ago" />
-                    <FeatureCover type="note" size="md" title="Study Notes" subtitle="Updated today" />
-                    <FeatureCover type="note" size="lg" title="Deep Study Notes" subtitle="Updated 3 days ago" />
+                    <FeatureCover type="note" size="xxs" title="Mini" subtitle="Updated 2 days ago" preview="The Lord is my shepherd; I shall not want." />
+                    <FeatureCover type="note" size="xs" title="Mini" subtitle="Updated 2 days ago" preview="The Lord is my shepherd; I shall not want." />
+                    <FeatureCover type="note" size="sm" title="Quick Note" subtitle="Updated 2 days ago" preview="The Lord is my shepherd; I shall not want." />
+                    <FeatureCover type="note" size="md" title="Study Notes" subtitle="Updated today" preview="The Lord is my shepherd; I shall not want." />
+                    <FeatureCover type="note" size="lg" title="Deep Study Notes" subtitle="Updated 3 days ago" preview="The Lord is my shepherd; I shall not want." />
                   </div>
                 </div>
               </ComponentShowcase>
@@ -757,6 +756,7 @@ export function UILibrary() {
                         size="sm"
                         title="The Good Shepherd"
                         subtitle="Updated 2 days ago"
+                        preview="The Lord is my shepherd; I shall not want."
                       />
                     </ContextMenu>
 
@@ -978,6 +978,7 @@ export function UILibrary() {
                       open={true}
                       title="Creation Reflections"
                       subtitle="Updated today"
+                      preview="God's creation is orderly and good, inviting us to reflect on his care."
                     />
                     <span className="text-xs text-text-muted">AddNoteOpen</span>
                   </div>
@@ -985,6 +986,7 @@ export function UILibrary() {
                     <AddNoteBadge
                       title="Click badge to toggle"
                       subtitle="Interactive preview"
+                      preview="This note preview includes a short excerpt from the saved reflection."
                     />
                     <span className="text-xs text-text-muted">Interactive</span>
                   </div>
@@ -1028,6 +1030,7 @@ export function UILibrary() {
                       hasNote
                       noteTitle="Let There Be Light"
                       noteSubtitle="Genesis 1:3 · Updated today"
+                      notePreview="God speaks light into being, separating it from the darkness."
                     />
                   </div>
 

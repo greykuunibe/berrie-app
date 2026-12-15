@@ -7,6 +7,8 @@ export interface AddNoteBadgeProps {
   title?: string;
   /** Note subtitle (e.g. "Updated 2 days ago") */
   subtitle?: string;
+  /** Note content shown beneath the title divider */
+  preview?: string;
   /** Controlled open state. Omit for uncontrolled toggle behavior. */
   open?: boolean;
   /** Default open state when uncontrolled */
@@ -28,6 +30,7 @@ export interface AddNoteBadgeProps {
 export function AddNoteBadge({
   title = "Study Note",
   subtitle = "Updated today",
+  preview,
   open: controlledOpen,
   defaultOpen = false,
   onOpenChange,
@@ -77,6 +80,7 @@ export function AddNoteBadge({
             size="md"
             title={title}
             subtitle={subtitle}
+            preview={preview}
             onClick={onOpenNote ?? toggle}
           />
         </div>

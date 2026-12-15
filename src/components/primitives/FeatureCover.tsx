@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { ContextMenu } from "./ContextMenu";
+
 // ── Token maps (from Figma) ───────────────────────────────────────────────────
 
 const FEATURE_SIZE = {
@@ -5,6 +8,7 @@ const FEATURE_SIZE = {
   md: { w: 250, h: 316, r1: 20, r2: 16, r3: 12, pad: 4 },
   sm: { w: 110, h: 140, r1: 10, r2: 8, r3: 6, pad: 2 },
   xs: { w: 64, h: 82, r1: 6, r2: 5, r3: 3, pad: 1 },
+  xxs: { w: 48, h: 62, r1: 5, r2: 4, r3: 3, pad: 1 },
 } as const;
 type FeatureCoverSize = keyof typeof FEATURE_SIZE;
 
@@ -13,20 +17,25 @@ const BIBLE = {
   md: { fs: 40, titleBottom: 48 },
   sm: { fs: 32, titleBottom: 28 },
   xs: { fs: 18, titleBottom: 16 },
+  xxs: { fs: 14, titleBottom: 11 },
 } as const;
 
 const NOTE = {
-  lg: { cardH: 220, titleFs: 20, subFs: 12, titlePad: 18 },
-  md: { cardH: 170, titleFs: 16, subFs: 8, titlePad: 14 },
-  sm: { cardH: 80, titleFs: 8, subFs: 4, titlePad: 6 },
+  lg: { cardH: 220, titleFs: 20, subFs: 12, titlePad: 18, previewFs: 13, previewLine: 19, previewLines: 7, previewGap: 12 },
+  md: { cardH: 170, titleFs: 16, subFs: 8, titlePad: 14, previewFs: 13, previewLine: 19, previewLines: 7, previewGap: 12 },
+  sm: { cardH: 80, titleFs: 8, subFs: 4, titlePad: 6, previewFs: 6, previewLine: 8, previewLines: 5, previewGap: 6 },
+  xs: { cardH: 47, titleFs: 6, subFs: 4, titlePad: 4, previewFs: 5, previewLine: 6, previewLines: 5, previewGap: 4 },
+  xxs: { cardH: 36, titleFs: 5, subFs: 3, titlePad: 3, previewFs: 4, previewLine: 5, previewLines: 4, previewGap: 3 },
 } as const;
+
+const FEATURE_SHADOW = "0px 2px 6px rgba(0,0,0,0.04)";
 
 import { Icon } from "@components/primitives/Icons";
 import { Favorite } from "@Icons";
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-const TITLE_MAX_LEN: Record<FeatureCoverSize, number> = { xs: 2, sm: 4, md: 7, lg: 10 };
+const TITLE_MAX_LEN: Record<FeatureCoverSize, number> = { xxs: 2, xs: 2, sm: 4, md: 7, lg: 10 };
 
 export interface FeatureCoverProps {
   type?: "bible" | "note";
@@ -43,8 +52,9 @@ export interface FeatureCoverProps {
   surfaceColor?: string;
   /** Shows a subtle favorite star badge on the cover */
   isFavorite?: boolean;
+  /** Renders the variant-specific menu opened by right-clicking this card. */
+  contextMenu?: (close: () => void) => ReactNode;
   onClick?: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
 }
 
 export function FeatureCover({
@@ -56,8 +66,8 @@ export function FeatureCover({
   size,
   surfaceColor,
   isFavorite = false,
+  contextMenu,
   onClick,
-  onContextMenu,
 }: FeatureCoverProps) {
   const coverSize = size ?? "lg";
   const dimensions = FEATURE_SIZE[coverSize];
@@ -65,6 +75,7 @@ export function FeatureCover({
     width: dimensions.w,
     height: dimensions.h,
   };
+  const innerBorderWidth = ["sm", "xs", "xxs"].includes(coverSize) ? 0.5 : 1;
 
   // ── Bible cover ─────────────────────────────────────────────────────────────
 
@@ -75,23 +86,17 @@ export function FeatureCover({
 
     const Tag = onClick ? "button" : "div";
 
-    return (
+    const cover = (
       <Tag
         type={onClick ? "button" : undefined}
         onClick={onClick}
-        onContextMenu={onContextMenu}
         className={`relative flex shrink-0 ${onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : ""}`}
         style={{
           ...coverStyle,
           borderRadius: t.r1,
           border: "1px solid var(--color-border-gray-1)",
           padding: t.pad,
-          filter: (size === "sm" || size === "xs")
-            ? undefined
-            : "drop-shadow(0px 2px 6px rgba(0,0,0,0.05)) drop-shadow(0px 1px 2px rgba(0,0,0,0.04))",
-          boxShadow: (size === "sm" || size === "xs")
-            ? "0px 1px 2px rgba(0,0,0,0.05)"
-            : undefined,
+          boxShadow: FEATURE_SHADOW,
           cursor: onClick ? "pointer" : "default",
           background: "var(--color-surface-1)",
         }}
@@ -101,10 +106,10 @@ export function FeatureCover({
           className="flex flex-1"
           style={{
             background: "var(--color-surface-1)",
-            border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
+            border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
             borderRadius: t.r2,
             padding: t.pad,
-            boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
+            boxShadow: FEATURE_SHADOW,
           }}
         >
           {/* Cover surface */}
@@ -112,13 +117,13 @@ export function FeatureCover({
             className="relative flex-1 overflow-hidden"
             style={{
               background: surfaceColor ?? "var(--color-surface-1)",
-              border: `${(size === "sm" || size === "xs") ? 0.5 : 1}px solid var(--color-border-gray-1)`,
+              border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
               borderRadius: t.r3,
-              boxShadow: "0px 1px 3px rgba(0,0,0,0.04)",
+              boxShadow: FEATURE_SHADOW,
             }}
           >
             {/* Favorite star indicator */}
-            {isFavorite && size !== "xs" && (
+            {isFavorite && coverSize !== "xs" && coverSize !== "xxs" && (
               <span
                 aria-label="Favorited"
                 className="absolute top-2.5 right-2.5 z-10 flex items-center justify-center w-6 h-6 rounded-full bg-surface-1/90 border border-border-gray-1 element-box-shadow"
@@ -143,45 +148,18 @@ export function FeatureCover({
         </div>
       </Tag>
     );
+    return contextMenu ? (
+      <ContextMenu menu={contextMenu}>{cover}</ContextMenu>
+    ) : cover;
   }
 
   // ── Note page cover ─────────────────────────────────────────────────────────
 
-  const noteSize = coverSize === "xs" ? "sm" : coverSize;
-  const n = { ...dimensions, ...NOTE[noteSize] };
+  const n = { ...dimensions, ...NOTE[coverSize] };
 
-  // ExtraSmall: ultra-minimal representation (lines only, no real content)
-  if (size === "xs") {
-    return (
-      <div
-        onClick={onClick}
-        onContextMenu={onContextMenu}
-        style={{
-          ...coverStyle,
-          borderRadius: n.r1, padding: n.pad,
-          background: "var(--color-surface-1)",
-          border: "0.5px solid var(--color-border-gray-1)",
-          boxShadow: "0px 1px 3px rgba(0,0,0,0.05)",
-          cursor: onClick ? "pointer" : "default",
-          position: "relative",
-          overflow: "hidden",
-        }}
-        className={onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : undefined}
-      >
-        <div style={{ background: surfaceColor ?? "var(--color-surface-1)", border: "0.5px solid var(--color-border-gray-1)", borderRadius: n.r3, width: "100%", height: "100%", position: "relative" }}>
-          {/* Simulated text lines */}
-          {[12, 20, 28].map((top, i) => (
-            <div key={i} style={{ position: "absolute", left: 5, top, height: 1, borderRadius: 150, background: "var(--color-text-primary)", width: i === 1 ? 30 : i === 2 ? 42 : 50 }} />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  return (
+  const cover = (
     <div
       onClick={onClick}
-      onContextMenu={onContextMenu}
       style={{
         ...coverStyle,
         position: "relative",
@@ -198,7 +176,7 @@ export function FeatureCover({
           width: n.w, height: n.cardH, flexShrink: 0,
           background: "var(--color-surface-1)",
           border: "1px solid var(--color-border-gray-1)",
-          boxShadow: "0px 2px 6px rgba(0,0,0,0.04)",
+          boxShadow: FEATURE_SHADOW,
           borderRadius: n.r1,
           position: "relative",
         }}
@@ -211,8 +189,8 @@ export function FeatureCover({
           left: n.pad, right: n.pad,
           top: 3, bottom: n.pad + 1,
           background: "var(--color-surface-1)",
-          border: "1px solid var(--color-border-gray-1)",
-          boxShadow: "0px 2px 6px rgba(0,0,0,0.04)",
+          border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
+          boxShadow: FEATURE_SHADOW,
           borderRadius: n.r2,
         }}
       >
@@ -221,8 +199,8 @@ export function FeatureCover({
           style={{
             position: "absolute", inset: n.pad,
             background: surfaceColor ?? "var(--color-surface-1)",
-            border: "1px solid var(--color-border-gray-1)",
-            boxShadow: "0px 1px 4px rgba(0,0,0,0.04)",
+            border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
+            boxShadow: FEATURE_SHADOW,
             borderRadius: n.r3,
             overflow: "hidden",
           }}
@@ -259,7 +237,18 @@ export function FeatureCover({
           </div>
           {preview && (
             <div style={{ padding: `0 ${n.titlePad}px` }}>
-              <p className="mt-3 text-[13px] leading-[19px] text-text-muted line-clamp-7 break-words">
+              <p style={{
+                margin: `${n.previewGap}px 0 0`,
+                fontFamily: "var(--font-inter)",
+                fontSize: n.previewFs,
+                lineHeight: `${n.previewLine}px`,
+                color: "var(--color-text-muted)",
+                display: "-webkit-box",
+                WebkitBoxOrient: "vertical",
+                WebkitLineClamp: n.previewLines,
+                overflow: "hidden",
+                overflowWrap: "anywhere",
+              }}>
                 {preview}
               </p>
             </div>
@@ -268,4 +257,7 @@ export function FeatureCover({
       </div>
     </div>
   );
+  return contextMenu ? (
+    <ContextMenu menu={contextMenu}>{cover}</ContextMenu>
+  ) : cover;
 }

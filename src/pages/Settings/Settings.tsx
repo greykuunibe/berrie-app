@@ -718,7 +718,7 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: "Tab / →", action: "Accept inline verse suggestion" },
   { keys: "Cmd / Ctrl + Z", action: "Undo note edit" },
   { keys: "Cmd / Ctrl + Shift + Z", action: "Redo note edit" },
-  { keys: "Cmd / Ctrl + B / I / U", action: "Bold, italic, or underline block text" },
+  { keys: "Cmd / Ctrl + B / I / U", action: "Format selected text or the whole block" },
 ];
 
 function SupportSection() {

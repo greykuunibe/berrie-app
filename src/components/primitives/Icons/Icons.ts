@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────
 
 export {
+  FilesIcon,
   FileText as Notes,
   Layers as Resources,
   Search,
@@ -130,7 +131,7 @@ export {
 
 export { RefreshCw as ProcessingInteraction } from "lucide-react";
 export { ChevronsRight as OpenPanel } from "lucide-react";
-export { Home } from "lucide-react";
+// export { Home } from "lucide-react";
 
 // ─────────────────────────────────────────────
 // Reactions

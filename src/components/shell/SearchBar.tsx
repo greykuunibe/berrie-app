@@ -9,7 +9,7 @@ import { useBibleStore } from "@/stores/bible.store";
 import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useRecentStore } from "@/stores/recent.store";
-import { extractBlockPlainText } from "@/lib/note-templates";
+import { buildNotePreview, extractBlockPlainText, formatRelativeTime } from "@/lib/note-templates";
 import type { VerseSearchResult } from "@/lib/search.service";
 import type { RecentItem } from "@/stores/recent.store";
 import type { Book, Note as NoteModel } from "@/types";
@@ -46,6 +46,8 @@ export function SearchBar({
   const addRecent    = useRecentStore((s) => s.addRecent);
   const notes        = useNotesStore((s) => s.notes);
   const blocksByNote = useNotesStore((s) => s.blocksByNote);
+  const notePreviewsById = useNotesStore((s) => s.notePreviewsById);
+  const loadNotePreviews = useNotesStore((s) => s.loadNotePreviews);
   const selectNote   = useNotesStore((s) => s.selectNote);
 
   const recentItems = useMemo(
@@ -87,6 +89,12 @@ export function SearchBar({
   useEffect(() => {
     if (open && books.length === 0) void loadBooks();
   }, [open, books.length, loadBooks]);
+
+  useEffect(() => {
+    if (open && matchingNotes.length > 0) {
+      void loadNotePreviews(matchingNotes.map((note) => note.id));
+    }
+  }, [open, matchingNotes, loadNotePreviews]);
 
   useEffect(() => {
     return () => {
@@ -286,7 +294,7 @@ export function SearchBar({
                     >
                       <FeatureCover
                         type="bible"
-                        size="xs"
+                        size="xxs"
                         title={book.name}
                         abbreviation={book.abbreviation}
                       />
@@ -308,7 +316,17 @@ export function SearchBar({
                       className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
                       onClick={(e) => { e.stopPropagation(); handleSelectNote(n); }}
                     >
-                      <FeatureCover type="note" size="xs" title="" />
+                      <FeatureCover
+                        type="note"
+                        size="xxs"
+                        title={n.title.trim() || "Untitled"}
+                        subtitle={`Updated ${formatRelativeTime(n.updated_at)}`}
+                        preview={
+                          (blocksByNote[n.id]
+                            ? buildNotePreview(blocksByNote[n.id])
+                            : "") || notePreviewsById[n.id] || ""
+                        }
+                      />
                       <span className="min-w-0 truncate text-sm text-text-primary">{n.title || "Untitled"}</span>
                     </button>
                   ))}

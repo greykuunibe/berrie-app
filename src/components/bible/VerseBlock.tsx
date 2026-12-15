@@ -24,6 +24,7 @@ export interface VerseBlockProps {
   hasNote?: boolean;
   noteTitle?: string;
   noteSubtitle?: string;
+  notePreview?: string;
   noteOpen?: boolean;
   searchQuery?: string;
   searchRange?: { start: number; end: number };
@@ -145,6 +146,7 @@ export const VerseBlock = memo(function VerseBlock({
   hasNote,
   noteTitle,
   noteSubtitle,
+  notePreview,
   noteOpen,
   searchQuery,
   searchRange,
@@ -186,6 +188,7 @@ export const VerseBlock = memo(function VerseBlock({
         <AddNoteBadge
           title={noteTitle}
           subtitle={noteSubtitle}
+          preview={notePreview}
           defaultOpen={noteOpen}
         />
       )}

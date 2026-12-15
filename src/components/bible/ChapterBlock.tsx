@@ -294,6 +294,7 @@ export const ChapterBlock = memo(function ChapterBlock({
                     highlights={highlightsByVerse.get(v.number) ?? EMPTY_TEXT_HIGHLIGHTS}
                     selectedRanges={selectedRangesByVerse.get(v.number) ?? []}
                     hasNote={(chapterNotes[v.number]?.length ?? 0) > 0}
+                    notePreview={chapterNotes[v.number]?.map((note) => note.text.trim()).filter(Boolean).join(" ")}
                     searchQuery={searchQuery}
                     searchRange={vSearchRange}
                     onRegisterVerseRef={handleRegisterVerseRef}

@@ -8,6 +8,7 @@ import { useSearchStore } from "@/stores/search.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import type { RecentItem } from "@/stores/recent.store";
 import { RecentItemsList } from "./RecentItemsList";
+import { buildNotePreview, formatRelativeTime } from "@/lib/note-templates";
 import {
   Bible,
   Notes,
@@ -85,6 +86,9 @@ export function SearchModal({
   const loadBooks = useBibleStore((s) => s.loadBooks);
   const isLoadingBooks = useBibleStore((s) => s.isLoadingBooks);
   const notes = useNotesStore((s) => s.notes);
+  const blocksByNote = useNotesStore((s) => s.blocksByNote);
+  const notePreviewsById = useNotesStore((s) => s.notePreviewsById);
+  const loadNotePreviews = useNotesStore((s) => s.loadNotePreviews);
   const selectNote = useNotesStore((s) => s.selectNote);
   const openTab = useTabsStore((s) => s.openTab);
   const recents = useRecentStore((s) => s.items);
@@ -207,6 +211,18 @@ export function SearchModal({
     });
   }, [actions, activeNoteIds, query, category]);
 
+  const noteIdsForPreview = useMemo(
+    () =>
+      filteredActions
+        .filter((item) => item.kind === "note" && item.id.startsWith("note:"))
+        .map((item) => item.id.slice(5)),
+    [filteredActions],
+  );
+
+  useEffect(() => {
+    if (noteIdsForPreview.length > 0) void loadNotePreviews(noteIdsForPreview);
+  }, [loadNotePreviews, noteIdsForPreview]);
+
   return (
     <div
       className={[
@@ -270,7 +286,7 @@ export function SearchModal({
                   >
                     <FeatureCover
                       type="bible"
-                      size="xs"
+                      size="xxs"
                       title={book.name}
                       abbreviation={book.abbreviation}
                     />
@@ -290,6 +306,7 @@ export function SearchModal({
             ) : filteredActions.length > 0 ? (
               filteredActions.map((item) => {
                 if (item.kind === "note") {
+                  const note = notes.find((candidate) => item.id === `note:${candidate.id}`);
                   return (
                     <button
                       key={item.id}
@@ -298,7 +315,19 @@ export function SearchModal({
                       className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
                       onClick={() => handleSelectAction(item)}
                     >
-                      <FeatureCover type="note" size="xs" title="" />
+                      <FeatureCover
+                        type="note"
+                        size="xxs"
+                        title={item.label}
+                        subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
+                        preview={
+                          note
+                            ? (blocksByNote[note.id]
+                              ? buildNotePreview(blocksByNote[note.id])
+                              : "") || notePreviewsById[note.id] || ""
+                            : ""
+                        }
+                      />
                       <span className="min-w-0 truncate text-sm text-text-primary">{item.label}</span>
                     </button>
                   );

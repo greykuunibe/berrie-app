@@ -4,11 +4,12 @@ interface TopBarProps {
   left?: ReactNode;
   center?: ReactNode;
   right?: ReactNode;
+  className?: string;
 }
 
-export function TopBar({ left, center, right }: TopBarProps) {
+export function TopBar({ left, center, right, className }: TopBarProps) {
   return (
-    <div className="relative flex items-center justify-between gap-4 px-4 py-2 bg-surface-0">
+    <div className={`relative flex items-center justify-between gap-4 px-4 py-2 ${className ?? ""}`}>
       <div className="flex items-center gap-2 shrink-0">
         {left}
       </div>

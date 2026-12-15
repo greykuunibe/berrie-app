@@ -118,6 +118,10 @@ function isTextOnlyContentChange(
   for (const k of keys) {
     if (k === "text") {
       if (prev.text !== nextContent.text) textChanged = true;
+    } else if (k === "richHtml") {
+      // Inline markup follows text edits but should not prevent typing history
+      // from coalescing into one undo step.
+      continue;
     } else if (JSON.stringify(prev[k]) !== JSON.stringify(nextContent[k])) {
       return false;
     }
@@ -534,7 +538,7 @@ export const useNotesStore = create<NotesStore>()(
       loadNotePreviews: async (noteIds) => {
         const missingIds = [...new Set(noteIds)].filter(
           (noteId) =>
-            get().blocksByNote[noteId] === undefined &&
+            !buildNotePreview(get().blocksByNote[noteId] ?? []) &&
             get().notePreviewsById[noteId] === undefined,
         );
         if (missingIds.length === 0 || !(await getActiveSessionUserId())) return;
@@ -557,7 +561,7 @@ export const useNotesStore = create<NotesStore>()(
           const nextPreviews = { ...state.notePreviewsById };
           for (const [noteId, preview] of previews) {
             if (
-              state.blocksByNote[noteId] === undefined &&
+              !buildNotePreview(state.blocksByNote[noteId] ?? []) &&
               nextPreviews[noteId] === undefined
             ) {
               nextPreviews[noteId] = preview;

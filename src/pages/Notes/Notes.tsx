@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { NotesGallery, NoteEditor } from "@components/notes";
 import { useNotesStore } from "@/stores/notes.store";
 import { useBibleBootstrap } from "@/hooks/useBible";
@@ -18,6 +18,7 @@ export function Notes({ initialNoteId }: NotesProps) {
   const loadBlocks = useNotesStore((s) => s.loadBlocks);
   const createNote = useNotesStore((s) => s.createNote);
   const selectNote = useNotesStore((s) => s.selectNote);
+  const appliedInitialNoteId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     void loadNotes();
@@ -25,12 +26,13 @@ export function Notes({ initialNoteId }: NotesProps) {
 
   // If opened directly to a specific noteId (e.g. from global SearchBar or tab), select it
   useEffect(() => {
-    if (!initialNoteId) return;
+    if (!initialNoteId || appliedInitialNoteId.current === initialNoteId) return;
     const match = notes.find((n) => n.id === initialNoteId && !n.is_deleted);
-    if (match && currentNote?.id !== match.id) {
-      selectNote(match);
-      void loadBlocks(match.id);
-    }
+    if (!match) return;
+    appliedInitialNoteId.current = initialNoteId;
+    if (currentNote?.id === match.id) return;
+    selectNote(match);
+    void loadBlocks(match.id);
   }, [initialNoteId, notes, currentNote?.id, selectNote, loadBlocks]);
 
   const handleOpenNote = useCallback(

@@ -1,5 +1,6 @@
 export { WindowTitleBar } from "./WindowTitleBar";
-export { NavBreadcrumb } from "./NavBreadcrumb";
+export { AppSidebar } from "./AppSidebar";
+export { AppPageContainer } from "./AppPageContainer";
 export { AppLayout } from "./AppLayout";
 export { TopBar } from "./TopBar";
 export { ProfilePill, ProfileIconButton } from "./ProfilePill";

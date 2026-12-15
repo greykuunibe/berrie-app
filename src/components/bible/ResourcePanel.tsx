@@ -1001,7 +1001,7 @@ export function ResourcesPanelContent({ scrollSync }: { scrollSync?: CompareScro
 
   return (
     <div className="flex flex-col px-2 pt-12 items-center overflow-visible w-full h-full">
-      <SelectionContainer ref={panelScrollRef} className="flex flex-col flex-1 w-full overflow-y-auto gap-8 scrollbar-none">
+      <SelectionContainer ref={panelScrollRef} className="flex flex-col flex-1 w-full overflow-hidden gap-8">
         {activeTab === "commentary" && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
         {activeTab === "concordance" && <ConcordanceContent />}
         {activeTab === "compare" && <CompareContent />}

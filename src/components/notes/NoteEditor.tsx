@@ -250,7 +250,7 @@ export function NoteEditor({
   const fontFamily = FONT_FAMILY_MAP[meta.font] ?? FONT_FAMILY_MAP.sans;
 
   return (
-    <div className="flex flex-row h-full w-full gap-4 lg:gap-6 px-2 pb-2 bg-surface-0 overflow-hidden">
+    <div className="flex flex-row h-full w-full gap-4 lg:gap-6 pb-2 bg-surface-0 overflow-hidden">
       {/* Left SidePane: In-note navigation (Back + Headings Outline) */}
       <NoteOutlinePane
         noteTitle={note.title}
@@ -266,10 +266,10 @@ export function NoteEditor({
       <main className="relative flex-1 min-w-0 h-full bg-surface-1 border border-border-gray-1 rounded-2xl overflow-hidden flex flex-col">
         <div
           ref={canvasScrollRef}
-          className="flex-1 overflow-y-auto pt-14 lg:pt-20 px-10 lg:px-[90px] pb-28"
+          className="flex-1 overflow-y-auto pt-14 lg:pt-20 px-10 lg:px-22.5 pb-28"
           style={{ fontFamily }}
         >
-          <div className="w-full max-w-[720px] mx-auto flex flex-col">
+          <div className="w-full max-w-180 mx-auto flex flex-col">
             {/* Document title header with bottom hairline */}
             <div className="pb-2 px-1 border-b border-border-gray-1">
               <input
@@ -303,7 +303,7 @@ export function NoteEditor({
           </div>
         </div>
 
-        <FooterBlur />
+        <FooterBlur surface={1} />
       </main>
 
       {/* Right SidePane: Insert | Format | References */}

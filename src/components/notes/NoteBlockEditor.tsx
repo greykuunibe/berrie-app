@@ -3,11 +3,13 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import DOMPurify from "dompurify";
 import {
   Button,
   Icon,
@@ -130,7 +132,184 @@ function getInlineFormatClasses(content: Record<string, unknown>): string {
   return classes.join(" ");
 }
 
-function autoResize(el: HTMLTextAreaElement | null) {
+const INLINE_TEXT_TAGS = ["b", "strong", "i", "em", "u", "s", "strike", "br", "div", "p"];
+
+function sanitizeInlineHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: INLINE_TEXT_TAGS,
+    ALLOWED_ATTR: [],
+  });
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getEditableHtml(content: Record<string, unknown>): string {
+  if (typeof content.richHtml === "string") {
+    return sanitizeInlineHtml(content.richHtml);
+  }
+  const text = typeof content.text === "string" ? content.text : "";
+  return escapeHtml(text).replace(/\r\n?|\n/g, "<br>");
+}
+
+interface AtVerseToken {
+  raw: string;
+  start: number;
+  end: number;
+}
+
+const AT_VERSE_TOKEN_PATTERN =
+  /@\s*(?:[1-3]\s*)?[a-zA-Z][a-zA-Z\s.]*?[:.\s]+\s*\d+\s*[:.\s]\s*\d+(?:\s*[-–—]\s*\d+)?/g;
+
+function findAtVerseToken(text: string, includeEnd = false): AtVerseToken | null {
+  AT_VERSE_TOKEN_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = AT_VERSE_TOKEN_PATTERN.exec(text))) {
+    const raw = match[0];
+    const start = match.index;
+    const end = start + raw.length;
+    const terminator = text[end];
+    if (!terminator ? !includeEnd : !/[\s,.;!?)]/.test(terminator)) continue;
+    return { raw, start, end };
+  }
+  return null;
+}
+
+function getEditableText(el: HTMLElement): string {
+  let text = "";
+
+  function append(node: Node, isRoot = false) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += node.textContent ?? "";
+      return;
+    }
+    if (node instanceof HTMLBRElement) {
+      text += "\n";
+      return;
+    }
+    const isBlock =
+      !isRoot &&
+      node instanceof HTMLElement &&
+      (node.tagName === "DIV" || node.tagName === "P");
+    if (isBlock && text.length > 0 && !text.endsWith("\n")) text += "\n";
+    node.childNodes.forEach((child) => append(child));
+  }
+
+  append(el, true);
+  return text;
+}
+
+function getSelectionOffset(root: HTMLElement, node: Node, offset: number): number {
+  const range = document.createRange();
+  range.selectNodeContents(root);
+  range.setEnd(node, offset);
+  const fragment = range.cloneContents();
+  const holder = document.createElement("div");
+  holder.append(fragment);
+  return getEditableText(holder).length;
+}
+
+function getEditableSelection(el: HTMLElement): { start: number; end: number } {
+  const selection = window.getSelection();
+  if (
+    !selection ||
+    !selection.anchorNode ||
+    !selection.focusNode ||
+    !el.contains(selection.anchorNode) ||
+    !el.contains(selection.focusNode)
+  ) {
+    return { start: 0, end: 0 };
+  }
+  const anchor = getSelectionOffset(el, selection.anchorNode, selection.anchorOffset);
+  const focus = getSelectionOffset(el, selection.focusNode, selection.focusOffset);
+  return { start: Math.min(anchor, focus), end: Math.max(anchor, focus) };
+}
+
+function findEditablePoint(
+  root: HTMLElement,
+  targetOffset: number,
+): { node: Node; offset: number } {
+  let currentOffset = 0;
+  let endsWithLineBreak = false;
+  const found: { value: { node: Node; offset: number } | null } = { value: null };
+
+  function visit(node: Node): void {
+    if (found.value) return;
+    const isBlock =
+      node !== root &&
+      node instanceof HTMLElement &&
+      (node.tagName === "DIV" || node.tagName === "P");
+    if (isBlock && currentOffset > 0 && !endsWithLineBreak) {
+      const parent = node.parentNode;
+      const index = parent ? Array.prototype.indexOf.call(parent.childNodes, node) as number : 0;
+      if (targetOffset <= currentOffset + 1) {
+        found.value = { node: parent ?? root, offset: index };
+        return;
+      }
+      currentOffset += 1;
+      endsWithLineBreak = true;
+    }
+    if (node.nodeType === Node.TEXT_NODE) {
+      const length = node.textContent?.length ?? 0;
+      if (targetOffset <= currentOffset + length) {
+        found.value = { node, offset: Math.max(0, targetOffset - currentOffset) };
+        return;
+      }
+      currentOffset += length;
+      endsWithLineBreak = node.textContent?.endsWith("\n") ?? endsWithLineBreak;
+      return;
+    }
+    if (node instanceof HTMLBRElement) {
+      const parent = node.parentNode;
+      const index = parent ? Array.prototype.indexOf.call(parent.childNodes, node) as number : 0;
+      if (targetOffset <= currentOffset) {
+        found.value = { node: parent ?? root, offset: index };
+        return;
+      }
+      currentOffset += 1;
+      endsWithLineBreak = true;
+      if (targetOffset <= currentOffset) {
+        found.value = { node: parent ?? root, offset: index + 1 };
+      }
+      return;
+    }
+    node.childNodes.forEach(visit);
+  }
+
+  visit(root);
+  if (found.value) return found.value;
+  return { node: root, offset: root.childNodes.length };
+}
+
+function setEditableSelection(root: HTMLElement, start: number, end = start) {
+  const range = document.createRange();
+  const startPoint = findEditablePoint(root, start);
+  const endPoint = findEditablePoint(root, end);
+  range.setStart(startPoint.node, startPoint.offset);
+  range.setEnd(endPoint.node, endPoint.offset);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function getEditableHtmlSlice(root: HTMLElement, start: number, end: number): string {
+  const range = document.createRange();
+  const startPoint = findEditablePoint(root, start);
+  const endPoint = findEditablePoint(root, end);
+  range.setStart(startPoint.node, startPoint.offset);
+  range.setEnd(endPoint.node, endPoint.offset);
+  const holder = document.createElement("div");
+  holder.append(range.cloneContents());
+  return sanitizeInlineHtml(holder.innerHTML);
+}
+
+function autoResize(el: HTMLElement | null) {
   if (!el) return;
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight}px`;
@@ -262,7 +441,7 @@ export const NoteBlockEditor = forwardRef<
   const selectBook = useBibleStore((s) => s.selectBook);
   const loadChapters = useBibleStore((s) => s.loadChapters);
 
-  const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
+  const inputRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const blockElRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingFileTargetRef = useRef<{ mode: "insert" | "replace"; blockId: string | null }>({
@@ -280,6 +459,7 @@ export const NoteBlockEditor = forwardRef<
 
   const [translationMenuBlockId, setTranslationMenuBlockId] = useState<string | null>(null);
   const [resolvingVerseBlockId, setResolvingVerseBlockId] = useState<string | null>(null);
+  const pendingInlineVerseBlocks = useRef(new Set<string>());
 
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
   const [floatingToolbar, setFloatingToolbar] = useState<FloatingToolbarState | null>(null);
@@ -380,9 +560,29 @@ export const NoteBlockEditor = forwardRef<
     return map;
   }, [sortedBlocks]);
 
-  // Auto-resize all textareas whenever block list or text updates
-  useEffect(() => {
-    inputRefs.current.forEach((el) => autoResize(el));
+  // Sync editable HTML from stored block content without replacing the active
+  // DOM during typing or a selection-format shortcut.
+  useLayoutEffect(() => {
+    for (const block of sortedBlocks) {
+      const el = inputRefs.current.get(block.id);
+      if (!el) continue;
+
+      const expectedText = typeof block.content?.text === "string" ? block.content.text : "";
+      const expectedHtml = sanitizeInlineHtml(getEditableHtml(block.content ?? {}));
+      const currentText = getEditableText(el);
+      const currentHtml = sanitizeInlineHtml(el.innerHTML);
+      const isFocused = document.activeElement === el;
+
+      if (currentText !== expectedText || currentHtml !== expectedHtml) {
+        const selection = isFocused ? getEditableSelection(el) : null;
+        el.innerHTML = expectedHtml;
+        if (selection) {
+          const max = getEditableText(el).length;
+          setEditableSelection(el, Math.min(selection.start, max), Math.min(selection.end, max));
+        }
+      }
+      autoResize(el);
+    }
   }, [sortedBlocks]);
 
   // Close block action menu, slash menu, floating toolbar, or translation menu on outside click
@@ -413,8 +613,10 @@ export const NoteBlockEditor = forwardRef<
       if (el) {
         el.focus();
         if (toEnd) {
-          const len = el.value.length;
-          el.setSelectionRange(len, len);
+          const len = getEditableText(el).length;
+          setEditableSelection(el, len);
+        } else {
+          setEditableSelection(el, 0);
         }
       }
     });
@@ -553,7 +755,11 @@ export const NoteBlockEditor = forwardRef<
     async (
       blockId: string,
       rawText: string,
-      opts?: { insertNextLine?: boolean; silentIfIncomplete?: boolean },
+      opts?: {
+        insertNextLine?: boolean;
+        silentIfIncomplete?: boolean;
+        inline?: { start: number; reference: string; text: string };
+      },
     ): Promise<boolean> => {
       const availableBooks = books.length > 0 ? books : await fetchBooks();
       const parsed = parseAtVerseReference(rawText, availableBooks);
@@ -579,6 +785,87 @@ export const NoteBlockEditor = forwardRef<
           toast.error(`${parsed.reference} was not found in ${translation.abbreviation}`);
           return false;
         }
+
+        if (opts?.inline) {
+          const editor = inputRefs.current.get(blockId);
+          const liveText = editor ? getEditableText(editor) : opts.inline.text;
+          const tokenStart =
+            liveText.indexOf(opts.inline.reference, opts.inline.start) >= 0
+              ? liveText.indexOf(opts.inline.reference, opts.inline.start)
+              : liveText.lastIndexOf(opts.inline.reference);
+          if (tokenStart < 0) return false;
+          const tokenEnd = tokenStart + opts.inline.reference.length;
+          const prefix = liveText.slice(0, tokenStart);
+          const suffix = liveText.slice(tokenEnd);
+          const prefixHtml = editor
+            ? getEditableHtmlSlice(editor, 0, tokenStart)
+            : escapeHtml(prefix);
+          const suffixHtml = editor
+            ? getEditableHtmlSlice(editor, tokenEnd, liveText.length)
+            : escapeHtml(suffix);
+          const currentBlock = useNotesStore
+            .getState()
+            .blocksByNote[noteId]
+            ?.find((candidate) => candidate.id === blockId);
+          const existingContent = currentBlock?.content ?? {};
+
+          if (prefix.length > 0) {
+            await updateBlock(blockId, {
+              type: "text",
+              content: { ...existingContent, text: prefix, richHtml: prefixHtml },
+            });
+            const verseBlock = await insertBlockAfter(noteId, blockId, "bible_verse", {
+              ...resolved,
+            });
+            if (suffix.length > 0 && verseBlock) {
+              const afterBlock = await insertBlockAfter(
+                noteId,
+                verseBlock.id,
+                "text",
+                { ...existingContent, text: suffix, richHtml: suffixHtml },
+              );
+              if (afterBlock) {
+                onActiveBlockChange(afterBlock.id);
+                focusBlockInput(afterBlock.id, true);
+              }
+            } else if (opts.insertNextLine && verseBlock) {
+              const created = await insertBlockAfter(noteId, verseBlock.id, "text", { text: "" });
+              if (created) {
+                onActiveBlockChange(created.id);
+                focusBlockInput(created.id, false);
+              }
+            } else if (verseBlock) {
+              onActiveBlockChange(verseBlock.id);
+            }
+          } else {
+            await updateBlock(blockId, {
+              type: "bible_verse",
+              content: { ...resolved },
+            });
+            if (suffix.length > 0) {
+              const afterBlock = await insertBlockAfter(
+                noteId,
+                blockId,
+                "text",
+                { ...existingContent, text: suffix, richHtml: suffixHtml },
+              );
+              if (afterBlock) {
+                onActiveBlockChange(afterBlock.id);
+                focusBlockInput(afterBlock.id, true);
+              }
+            } else if (opts.insertNextLine) {
+              const created = await insertBlockAfter(noteId, blockId, "text", { text: "" });
+              if (created) {
+                onActiveBlockChange(created.id);
+                focusBlockInput(created.id, false);
+              }
+            } else {
+              onActiveBlockChange(blockId);
+            }
+          }
+          return true;
+        }
+
         await updateBlock(blockId, {
           type: "bible_verse",
           content: { ...resolved },
@@ -753,35 +1040,40 @@ export const NoteBlockEditor = forwardRef<
   );
 
   const handleTextChange = useCallback(
-    (block: NoteBlock, nextText: string, el: HTMLTextAreaElement) => {
+    (
+      block: NoteBlock,
+      nextText: string,
+      el: HTMLDivElement,
+      richHtml = sanitizeInlineHtml(el.innerHTML),
+    ) => {
       autoResize(el);
 
       // Markdown shortcut auto-transforms for plain text blocks
       if (block.type === "text") {
         if (nextText === "# ") {
-          void updateBlock(block.id, { type: "h1", content: { ...block.content, text: "" } });
+          void updateBlock(block.id, { type: "h1", content: { ...block.content, text: "", richHtml: undefined } });
           return;
         }
         if (nextText === "## ") {
-          void updateBlock(block.id, { type: "h2", content: { ...block.content, text: "" } });
+          void updateBlock(block.id, { type: "h2", content: { ...block.content, text: "", richHtml: undefined } });
           return;
         }
         if (nextText === "### ") {
-          void updateBlock(block.id, { type: "h3", content: { ...block.content, text: "" } });
+          void updateBlock(block.id, { type: "h3", content: { ...block.content, text: "", richHtml: undefined } });
           return;
         }
         if (nextText === "- " || nextText === "* ") {
-          void updateBlock(block.id, { type: "bullet", content: { ...block.content, text: "" } });
+          void updateBlock(block.id, { type: "bullet", content: { ...block.content, text: "", richHtml: undefined } });
           return;
         }
         if (nextText === "1. ") {
-          void updateBlock(block.id, { type: "numbered", content: { ...block.content, text: "" } });
+          void updateBlock(block.id, { type: "numbered", content: { ...block.content, text: "", richHtml: undefined } });
           return;
         }
         if (nextText === "[] ") {
           void updateBlock(block.id, {
             type: "todo",
-            content: { ...block.content, text: "", checked: false },
+            content: { ...block.content, text: "", checked: false, richHtml: undefined },
           });
           return;
         }
@@ -797,28 +1089,40 @@ export const NoteBlockEditor = forwardRef<
         }
       }
 
-      // Auto-format `@book:chapter:verse ` on trailing space into a VerseCard
-      if (
-        block.type === "text" &&
-        nextText.startsWith("@") &&
-        nextText.endsWith(" ") &&
-        nextText.trim().length > 3
-      ) {
-        const parsed = parseAtVerseReference(nextText.trim(), books);
-        if (parsed) {
-          void updateBlock(block.id, {
-            content: { ...block.content, text: nextText.trim() },
-          });
-          void commitAtVerseReference(block.id, nextText.trim(), {
-            insertNextLine: false,
+      // Turn a completed @reference token into a VerseCard, even when it sits
+      // between other text in the same block.
+      if (block.type === "text") {
+        const token = findAtVerseToken(nextText);
+        if (token && !pendingInlineVerseBlocks.current.has(block.id)) {
+          pendingInlineVerseBlocks.current.add(block.id);
+          void commitAtVerseReference(block.id, token.raw, {
             silentIfIncomplete: true,
-          });
+            inline: { start: token.start, reference: token.raw, text: nextText },
+          })
+            .then((committed) => {
+              if (committed) return;
+              const editor = inputRefs.current.get(block.id);
+              const current = useNotesStore
+                .getState()
+                .blocksByNote[noteId]
+                ?.find((candidate) => candidate.id === block.id);
+              if (editor && current) {
+                void updateBlock(block.id, {
+                  content: {
+                    ...current.content,
+                    text: getEditableText(editor),
+                    richHtml: sanitizeInlineHtml(editor.innerHTML),
+                  },
+                });
+              }
+            })
+            .finally(() => pendingInlineVerseBlocks.current.delete(block.id));
           return;
         }
       }
 
       void updateBlock(block.id, {
-        content: { ...block.content, text: nextText },
+        content: { ...block.content, text: nextText, richHtml },
       });
 
       // Open or filter slash menu when line starts with "/"
@@ -847,27 +1151,45 @@ export const NoteBlockEditor = forwardRef<
     ],
   );
 
+  const handleEditableInput = useCallback(
+    (block: NoteBlock, el: HTMLDivElement) => {
+      const nextText = getEditableText(el);
+      handleTextChange(block, nextText, el, sanitizeInlineHtml(el.innerHTML));
+    },
+    [handleTextChange],
+  );
+
   const handleTextPaste = useCallback(
     async (
-      e: React.ClipboardEvent<HTMLTextAreaElement>,
+      e: React.ClipboardEvent<HTMLDivElement>,
       block: NoteBlock,
     ) => {
       const pastedBlocks = getPastedTextBlocks(
         e.clipboardData.getData("text/html"),
         e.clipboardData.getData("text/plain"),
       );
-      if (pastedBlocks.length <= 1) return;
+      const textarea = e.currentTarget;
+      if (pastedBlocks.length <= 1) {
+        e.preventDefault();
+        const plainText = e.clipboardData
+          .getData("text/plain")
+          .replace(/\r\n?/g, "\n");
+        document.execCommand("insertText", false, plainText || pastedBlocks[0]?.text || "");
+        handleEditableInput(block, textarea);
+        return;
+      }
 
       e.preventDefault();
-      const textarea = e.currentTarget;
-      const before = textarea.value.slice(0, textarea.selectionStart);
-      const after = textarea.value.slice(textarea.selectionEnd);
+      const text = getEditableText(textarea);
+      const selection = getEditableSelection(textarea);
+      const before = text.slice(0, selection.start);
+      const after = text.slice(selection.end);
       const firstBlock = pastedBlocks[0];
       if (!firstBlock) return;
 
       await updateBlock(block.id, {
         type: firstBlock.type,
-        content: { ...block.content, text: before + firstBlock.text },
+        content: { ...block.content, text: before + firstBlock.text, richHtml: undefined },
       });
 
       let previousBlockId = block.id;
@@ -891,12 +1213,12 @@ export const NoteBlockEditor = forwardRef<
       onActiveBlockChange(lastBlockId);
       focusBlockInput(lastBlockId);
     },
-    [focusBlockInput, insertBlockAfter, noteId, onActiveBlockChange, updateBlock],
+    [focusBlockInput, handleEditableInput, insertBlockAfter, noteId, onActiveBlockChange, updateBlock],
   );
 
   const handleTextKeyDown = useCallback(
     async (
-      e: React.KeyboardEvent<HTMLTextAreaElement>,
+      e: React.KeyboardEvent<HTMLDivElement>,
       block: NoteBlock,
       index: number,
     ) => {
@@ -950,6 +1272,29 @@ export const NoteBlockEditor = forwardRef<
       // Inline formatting keyboard shortcuts (Cmd/Ctrl + B / I / U)
       if (e.metaKey || e.ctrlKey) {
         const k = e.key.toLowerCase();
+        const selection = getEditableSelection(e.currentTarget);
+        const command = k === "b" ? "bold" : k === "i" ? "italic" : k === "u" ? "underline" : null;
+        if (command && selection.end > selection.start) {
+          e.preventDefault();
+          document.execCommand("styleWithCSS", false, "false");
+          document.execCommand(command, false);
+          const el = e.currentTarget;
+          requestAnimationFrame(() => {
+            const current = useNotesStore
+              .getState()
+              .blocksByNote[noteId]
+              ?.find((candidate) => candidate.id === block.id);
+            const nextText = getEditableText(el);
+            const nextHtml = sanitizeInlineHtml(el.innerHTML);
+            if (
+              current &&
+              (current.content.text !== nextText || current.content.richHtml !== nextHtml)
+            ) {
+              handleEditableInput(current, el);
+            }
+          });
+          return;
+        }
         if (k === "b") {
           e.preventDefault();
           await updateBlock(block.id, {
@@ -973,11 +1318,23 @@ export const NoteBlockEditor = forwardRef<
         }
       }
 
-      const text = typeof block.content?.text === "string" ? block.content.text : "";
+      const el = e.currentTarget;
+      const text = getEditableText(el);
 
       // Enter converts @reference into a VerseCard, or inserts next block
       if (e.key === "Enter" && !e.shiftKey && block.type !== "code") {
         e.preventDefault();
+        if (block.type === "text") {
+          const token = findAtVerseToken(text, true);
+          if (token) {
+            await commitAtVerseReference(block.id, token.raw, {
+              insertNextLine: true,
+              silentIfIncomplete: true,
+              inline: { start: token.start, reference: token.raw, text },
+            });
+            return;
+          }
+        }
         if (block.type === "text" && text.trim().startsWith("@") && text.trim().length > 1) {
           const ok = await commitAtVerseReference(block.id, text.trim(), {
             insertNextLine: true,
@@ -1028,8 +1385,8 @@ export const NoteBlockEditor = forwardRef<
       }
 
       // ArrowUp / ArrowDown block navigation
-      const el = e.currentTarget;
-      if (e.key === "ArrowUp" && el.selectionStart === 0 && index > 0) {
+      const selection = getEditableSelection(el);
+      if (e.key === "ArrowUp" && selection.start === 0 && selection.end === 0 && index > 0) {
         const prevBlock = sortedBlocks[index - 1];
         if (prevBlock && inputRefs.current.has(prevBlock.id)) {
           e.preventDefault();
@@ -1038,7 +1395,8 @@ export const NoteBlockEditor = forwardRef<
         }
       } else if (
         e.key === "ArrowDown" &&
-        el.selectionEnd === el.value.length &&
+        selection.start === text.length &&
+        selection.end === text.length &&
         index < sortedBlocks.length - 1
       ) {
         const nextBlock = sortedBlocks[index + 1];
@@ -1055,6 +1413,7 @@ export const NoteBlockEditor = forwardRef<
       deleteBlock,
       filteredSlashCommands,
       focusBlockInput,
+      handleEditableInput,
       insertBlockAfter,
       noteId,
       onActiveBlockChange,
@@ -1065,15 +1424,14 @@ export const NoteBlockEditor = forwardRef<
   );
 
   // Show floating formatting toolbar when user selects text inside a block
-  const handleTextareaSelect = useCallback(
-    (blockId: string, el: HTMLTextAreaElement) => {
-      const start = el.selectionStart ?? 0;
-      const end = el.selectionEnd ?? 0;
+  const handleEditableSelect = useCallback(
+    (blockId: string, el: HTMLDivElement) => {
+      const { start, end } = getEditableSelection(el);
       if (end - start <= 0) {
         setFloatingToolbar((prev) => (prev?.blockId === blockId ? null : prev));
         return;
       }
-      const selected = el.value.slice(start, end);
+      const selected = getEditableText(el).slice(start, end);
       const rect = el.getBoundingClientRect();
       setFloatingToolbar({
         blockId,
@@ -1167,6 +1525,25 @@ export const NoteBlockEditor = forwardRef<
           dragState.dropIndex === idx &&
           dragState.fromIndex !== idx &&
           dragState.fromIndex !== idx - 1;
+        const textValue = typeof c.text === "string" ? c.text : "";
+        const placeholder =
+          block.type === "h1" || block.type === "title"
+            ? "Heading 1"
+            : block.type === "subtitle"
+              ? "Subtitle"
+              : block.type === "h2"
+                ? "Heading 2"
+                : block.type === "h3"
+                  ? "Heading 3"
+                  : block.type === "caption"
+                    ? "Caption"
+                    : block.type === "bullet" ||
+                        block.type === "numbered" ||
+                        block.type === "todo"
+                      ? "List item"
+                      : isActive || sortedBlocks.length === 1
+                        ? "Type '/' for commands or '@matthew:1:4' for a verse..."
+                        : "";
 
         return (
           <div
@@ -1493,6 +1870,14 @@ export const NoteBlockEditor = forwardRef<
                   )}
 
                   <div className="relative flex-1 min-w-0">
+                    {!textValue && placeholder && (
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute inset-0 select-none ${getTextAreaTypography(block.type)} text-text-muted/50`}
+                      >
+                        {placeholder}
+                      </div>
+                    )}
                     {block.type === "text" && c.text === "@" && (
                       <div
                         aria-hidden="true"
@@ -1506,46 +1891,34 @@ export const NoteBlockEditor = forwardRef<
                         </span>
                       </div>
                     )}
-                    <textarea
+                    <div
                       ref={(el) => {
                         if (el) {
                           inputRefs.current.set(block.id, el);
+                          if (el.dataset.initialized !== block.id) {
+                            el.innerHTML = sanitizeInlineHtml(getEditableHtml(c));
+                            el.dataset.initialized = block.id;
+                          }
                           autoResize(el);
                         } else {
                           inputRefs.current.delete(block.id);
                         }
                       }}
-                      rows={1}
-                      value={typeof c.text === "string" ? c.text : ""}
+                      contentEditable
+                      suppressContentEditableWarning
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-label={placeholder || "Note text"}
                       onFocus={() => onActiveBlockChange(block.id)}
                       onSelect={(e) =>
-                        handleTextareaSelect(block.id, e.currentTarget)
+                        handleEditableSelect(block.id, e.currentTarget)
                       }
                       onPaste={(e) => void handleTextPaste(e, block)}
-                      onChange={(e) =>
-                        handleTextChange(block, e.target.value, e.currentTarget)
+                      onInput={(e) =>
+                        handleEditableInput(block, e.currentTarget)
                       }
                       onKeyDown={(e) => void handleTextKeyDown(e, block, idx)}
-                      placeholder={
-                        block.type === "h1" || block.type === "title"
-                          ? "Heading 1"
-                          : block.type === "subtitle"
-                            ? "Subtitle"
-                            : block.type === "h2"
-                              ? "Heading 2"
-                              : block.type === "h3"
-                                ? "Heading 3"
-                                : block.type === "caption"
-                                  ? "Caption"
-                                  : block.type === "bullet" ||
-                                      block.type === "numbered" ||
-                                      block.type === "todo"
-                                    ? "List item"
-                                    : isActive || sortedBlocks.length === 1
-                                      ? "Type '/' for commands or '@matthew:1:4' for a verse..."
-                                      : ""
-                      }
-                      className={`w-full bg-transparent outline-none resize-none overflow-hidden placeholder:text-text-muted/50 ${getTextAreaTypography(
+                      className={`w-full whitespace-pre-wrap break-words bg-transparent outline-none overflow-hidden ${getTextAreaTypography(
                         block.type,
                       )} ${inlineClasses} ${
                         block.type === "todo" && c.checked
