@@ -230,11 +230,16 @@ export function NoteEditor({
     [activeBlock, updateBlock],
   );
 
-  const handleSetBlockTint = useCallback(
-    (tint: BlockTint) => {
+  const handleSetBlockTextColor = useCallback(
+    (color: BlockTint) => {
       if (!activeBlock) return;
+      const content: Record<string, unknown> = {
+        ...activeBlock.content,
+        textColor: color,
+      };
+      delete content.tint;
       void updateBlock(activeBlock.id, {
-        content: { ...activeBlock.content, tint },
+        content,
       });
     },
     [activeBlock, updateBlock],
@@ -250,7 +255,7 @@ export function NoteEditor({
   const fontFamily = FONT_FAMILY_MAP[meta.font] ?? FONT_FAMILY_MAP.sans;
 
   return (
-    <div className="flex flex-row h-full w-full gap-4 lg:gap-6 pb-2 bg-surface-0 overflow-hidden">
+    <div className="flex flex-row h-full w-full pb-2 bg-surface-0 overflow-hidden">
       {/* Left SidePane: In-note navigation (Back + Headings Outline) */}
       <NoteOutlinePane
         noteTitle={note.title}
@@ -327,7 +332,7 @@ export function NoteEditor({
         onFormatBlockType={handleFormatBlockType}
         onToggleInlineFormat={handleToggleInlineFormat}
         onSetBlockAlign={handleSetBlockAlign}
-        onSetBlockTint={handleSetBlockTint}
+        onSetBlockTextColor={handleSetBlockTextColor}
         onJumpToBlock={handleJumpToBlock}
       />
     </div>

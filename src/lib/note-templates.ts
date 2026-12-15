@@ -20,6 +20,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
   label: string;
   swatchBg: string;
   swatchBorder: string;
+  textColor: string;
   blockBg: string;
   blockBorder: string;
 }> = [
@@ -28,6 +29,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Blue",
     swatchBg: "var(--color-brand)",
     swatchBorder: "var(--color-border-brand)",
+    textColor: "var(--color-text-brand)",
     blockBg: "#DBEAFE",
     blockBorder: "#93C5FD",
   },
@@ -36,6 +38,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Purple",
     swatchBg: "#C2C4FF",
     swatchBorder: "#B6B8FC",
+    textColor: "#6D28D9",
     blockBg: "#E8E9FF",
     blockBorder: "#B6B8FC",
   },
@@ -44,6 +47,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Yellow",
     swatchBg: "#FEF999",
     swatchBorder: "#F4EE93",
+    textColor: "#854D0E",
     blockBg: "#FEF9C3",
     blockBorder: "#E5CF47",
   },
@@ -52,6 +56,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Green",
     swatchBg: "#DEFFC6",
     swatchBorder: "#D1F6B5",
+    textColor: "#166534",
     blockBg: "#E6FBD8",
     blockBorder: "#B9E89C",
   },
@@ -60,6 +65,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Teal",
     swatchBg: "#C2FFFE",
     swatchBorder: "#B0FEFD",
+    textColor: "#0F766E",
     blockBg: "#D8FFFE",
     blockBorder: "#99F0EE",
   },
@@ -68,6 +74,7 @@ export const NOTE_COLOR_SWATCHES: Array<{
     label: "Rose",
     swatchBg: "#FFC2C3",
     swatchBorder: "#F9B1B2",
+    textColor: "var(--color-danger)",
     blockBg: "#FFE1E2",
     blockBorder: "#F5B3B5",
   },
@@ -82,6 +89,17 @@ export function getBlockTintStyle(tint?: string): { bg: string; border: string }
   if (tint === "amber") return { bg: "#FEF9C3", border: "#E5CF47" };
   if (tint === "rose") return { bg: "#FFE1E2", border: "#F5B3B5" };
   if (tint === "neutral") return { bg: "var(--color-surface-0)", border: "var(--color-border-gray-1)" };
+  return null;
+}
+
+export function getBlockTextColor(color?: string): string | null {
+  if (!color || color === "none") return null;
+  const match = NOTE_COLOR_SWATCHES.find((swatch) => swatch.id === color);
+  if (match) return match.textColor;
+  if (color === "blue") return "var(--color-text-brand)";
+  if (color === "amber") return "var(--color-warning)";
+  if (color === "rose") return "var(--color-danger)";
+  if (color === "neutral") return "var(--color-text-primary)";
   return null;
 }
 

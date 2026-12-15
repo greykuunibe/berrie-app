@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from "react";
 import { Button } from "./Button";
 import { ChevronDown } from "@Icons";
 
@@ -10,12 +11,14 @@ export interface VerseCardProps {
   translation?: string;
   /** Scripture verse text */
   text: string;
+  /** Optional text color override for note formatting */
+  textColor?: string;
   /** When true, fills parent width (e.g. inside Notes) instead of the fixed 300px card width */
   fullWidth?: boolean;
   /** Called when the underlined reference link is clicked */
   onReferenceClick?: () => void;
   /** Called when the translation pill is clicked */
-  onTranslationClick?: () => void;
+  onTranslationClick?: MouseEventHandler<HTMLButtonElement>;
   className?: string;
 }
 
@@ -29,6 +32,7 @@ export function VerseCard({
   location,
   translation = "KJV",
   text,
+  textColor,
   fullWidth = false,
   onReferenceClick,
   onTranslationClick,
@@ -54,6 +58,7 @@ export function VerseCard({
               onReferenceClick?.();
             }}
             className="text-xs font-medium leading-4 text-text-primary underline underline-offset-2 decoration-text-muted hover:text-text-brand hover:decoration-text-brand transition-colors cursor-pointer text-left truncate"
+            style={textColor ? { color: textColor } : undefined}
           >
             {reference}
           </button>
@@ -69,7 +74,7 @@ export function VerseCard({
           iconColor="muted"
           onClick={(e) => {
             e.stopPropagation();
-            onTranslationClick?.();
+            onTranslationClick?.(e);
           }}
           className="h-7.5! px-2.5! text-xs! shrink-0"
         >
@@ -78,7 +83,10 @@ export function VerseCard({
       </div>
 
       {text && (
-        <p className="text-sm leading-5 text-text-muted m-0">
+        <p
+          className="text-sm leading-5 text-text-muted m-0"
+          style={textColor ? { color: textColor } : undefined}
+        >
           {text}
         </p>
       )}

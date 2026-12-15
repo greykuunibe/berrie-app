@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import { Icon } from "@components/primitives/Icons";
+import { Favorite } from "@Icons";
+import { getBibleBookCoverColor } from "@/lib/bible-book-cover-colors";
 import { ContextMenu } from "./ContextMenu";
-
-// ── Token maps (from Figma) ───────────────────────────────────────────────────
 
 const FEATURE_SIZE = {
   lg: { w: 328, h: 420, r1: 24, r2: 20, r3: 16, pad: 4 },
@@ -10,14 +11,15 @@ const FEATURE_SIZE = {
   xs: { w: 64, h: 82, r1: 6, r2: 5, r3: 3, pad: 1 },
   xxs: { w: 48, h: 62, r1: 5, r2: 4, r3: 3, pad: 1 },
 } as const;
+
 type FeatureCoverSize = keyof typeof FEATURE_SIZE;
 
-const BIBLE = {
-  lg: { fs: 52, titleBottom: 60 },
-  md: { fs: 40, titleBottom: 48 },
-  sm: { fs: 32, titleBottom: 28 },
-  xs: { fs: 18, titleBottom: 16 },
-  xxs: { fs: 14, titleBottom: 11 },
+const COVER_TEXT = {
+  lg: { title: 28, label: 12 },
+  md: { title: 24, label: 8 },
+  sm: { title: 16, label: 4 },
+  xs: { title: 12, label: 4 },
+  xxs: { title: 10, label: 3 },
 } as const;
 
 const NOTE = {
@@ -30,29 +32,110 @@ const NOTE = {
 
 const FEATURE_SHADOW = "0px 2px 6px rgba(0,0,0,0.04)";
 
-import { Icon } from "@components/primitives/Icons";
-import { Favorite } from "@Icons";
+const TITLE_MAX_LEN: Record<FeatureCoverSize, number> = {
+  lg: 10,
+  md: 7,
+  sm: 4,
+  xs: 2,
+  xxs: 2,
+};
 
-// ── Component ─────────────────────────────────────────────────────────────────
+const FAVORITE_SIZE = {
+  lg: { badge: 24, icon: 13 },
+  md: { badge: 20, icon: 11 },
+  sm: { badge: 16, icon: 9 },
+  xs: { badge: 12, icon: 7 },
+  xxs: { badge: 10, icon: 6 },
+} as const;
 
-const TITLE_MAX_LEN: Record<FeatureCoverSize, number> = { xxs: 2, xs: 2, sm: 4, md: 7, lg: 10 };
+const COVER_VIEW_BOX = "0 0 224 272";
+
+// Split by visible edge so each part of the cover outline is easy to adjust.
+const COVER_PATH = [
+  // Top edge and rounded top-right corner.
+  "M14 1 H191 Q203 1 203 13",
+  // Inward curl on the right edge.
+  "V59 C203 70 200 77 193 86 L184 98 C179 104 177 110 177 118",
+  "V153 C177 163 180 169 187 176 L197 187 C202 193 203 199 203 209",
+  // Bottom edge and rounded left corners.
+  "V259 Q203 271 191 271 H14",
+  "C6.82 271 1 265.18 1 258 V14 C1 6.82 6.82 1 14 1 Z",
+].join(" ");
+
+interface BibleCoverArtworkProps {
+  preview: string;
+  surfaceColor: string;
+  accentColor: string;
+}
+
+function BibleCoverArtwork({
+  preview,
+  surfaceColor,
+  accentColor,
+}: BibleCoverArtworkProps) {
+  return (
+    <>
+      {/* Paper layers sit behind the cover and peek out on the right. */}
+      <div
+        aria-hidden="true"
+        className="absolute top-[2.5%] bottom-[2.5%] left-[5%] right-[4%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_5px_12px_rgba(0,0,0,0.10)]"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute top-[1.5%] bottom-[1.5%] left-[2.5%] right-[6%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_3px_8px_rgba(0,0,0,0.07)]"
+      />
+
+      {/* Tab and page text show through the curled edge. */}
+      <div
+        aria-hidden="true"
+        className="absolute right-[3%] top-[59%] h-[31%] w-[3%] rounded-r-full"
+        style={{ backgroundColor: accentColor }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute right-[10%] top-[43%] h-[24%] w-[8%] overflow-hidden text-[4px] leading-[1.25] text-text-muted"
+      >
+        {preview}
+      </div>
+
+      <svg
+        aria-hidden="true"
+        viewBox={COVER_VIEW_BOX}
+        preserveAspectRatio="none"
+        className="absolute inset-0 h-full w-full overflow-visible"
+      >
+        <path
+          d={COVER_PATH}
+          fill={surfaceColor}
+          stroke="var(--color-border-gray-1)"
+          strokeWidth="1"
+        />
+      </svg>
+    </>
+  );
+}
 
 export interface FeatureCoverProps {
   type?: "bible" | "note";
   title: string;
-  /** Shown instead of title when the title is too long for the cover size */
+  /** Shown instead of long Bible book titles at smaller sizes. */
   abbreviation?: string;
-  /** Note subtitle — e.g. "Updated 2 days ago" */
+  /** Canonical Bible order, used to assign a stable cover color. */
+  bookOrder?: number;
+  /** Existing note metadata label, such as "Updated 2 days ago". */
   subtitle?: string;
-  /** Text snippet shown on note covers in the notes gallery */
+  /** Text preview on the Bible page beneath the cover, or on the note page. */
   preview?: string;
-  /** Shared fixed size. Defaults to lg for both variants. */
+  /** Label above the title on Bible covers. */
+  label?: string;
+  /** Shared fixed size for both types. Defaults to lg. */
   size?: FeatureCoverSize;
-  /** Optional custom surface tint for the cover page (e.g. from context menu Color picker) */
+  /** Custom cover surface color. */
   surfaceColor?: string;
-  /** Shows a subtle favorite star badge on the cover */
+  /** Accent tab color for Bible covers. */
+  accentColor?: string;
+  className?: string;
   isFavorite?: boolean;
-  /** Renders the variant-specific menu opened by right-clicking this card. */
   contextMenu?: (close: () => void) => ReactNode;
   onClick?: () => void;
 }
@@ -61,10 +144,14 @@ export function FeatureCover({
   type = "bible",
   title,
   abbreviation,
+  bookOrder,
   subtitle,
   preview,
-  size,
+  label,
+  size = "lg",
   surfaceColor,
+  accentColor = "#A6E92D",
+  className,
   isFavorite = false,
   contextMenu,
   onClick,
@@ -77,85 +164,82 @@ export function FeatureCover({
   };
   const innerBorderWidth = ["sm", "xs", "xxs"].includes(coverSize) ? 0.5 : 1;
 
-  // ── Bible cover ─────────────────────────────────────────────────────────────
-
   if (type === "bible") {
-    const t = dimensions;
-    const bibleTitle = BIBLE[coverSize];
-    const displayTitle = abbreviation && title.length > TITLE_MAX_LEN[coverSize] ? abbreviation : title;
-
+    const textSize = COVER_TEXT[coverSize];
+    const favoriteSize = FAVORITE_SIZE[coverSize];
     const Tag = onClick ? "button" : "div";
+    const displayTitle =
+      abbreviation && title.length > TITLE_MAX_LEN[coverSize] ? abbreviation : title;
+    const coverLabel = label ?? subtitle ?? (title ? "Bible" : undefined);
+    const coverPreview = preview || "Bible · scripture";
+    const bookCoverColor =
+      surfaceColor ?? (bookOrder ? getBibleBookCoverColor(bookOrder) : "#C5D0D3");
+    const cardClassName = [
+      "group relative block shrink-0 overflow-visible text-left",
+      onClick && "cursor-pointer transition-transform duration-150 hover:-translate-y-0.5",
+      className,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     const cover = (
       <Tag
         type={onClick ? "button" : undefined}
         onClick={onClick}
-        className={`relative flex shrink-0 ${onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : ""}`}
-        style={{
-          ...coverStyle,
-          borderRadius: t.r1,
-          border: "1px solid var(--color-border-gray-1)",
-          padding: t.pad,
-          boxShadow: FEATURE_SHADOW,
-          cursor: onClick ? "pointer" : "default",
-          background: "var(--color-surface-1)",
-        }}
+        className={cardClassName}
+        style={coverStyle}
+        aria-label={onClick ? `${coverLabel}: ${displayTitle}` : undefined}
       >
-        {/* Inner frame */}
-        <div
-          className="flex flex-1"
-          style={{
-            background: "var(--color-surface-1)",
-            border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
-            borderRadius: t.r2,
-            padding: t.pad,
-            boxShadow: FEATURE_SHADOW,
-          }}
-        >
-          {/* Cover surface */}
-          <div
-            className="relative flex-1 overflow-hidden"
+        <BibleCoverArtwork
+          preview={coverPreview}
+          surfaceColor={bookCoverColor}
+          accentColor={accentColor}
+        />
+
+        {isFavorite && (
+          <span
+            aria-label="Favorited"
+            className="absolute top-[8%] right-[25%] z-10 flex items-center justify-center rounded-full border border-border-gray-1 bg-surface-1/90 element-box-shadow"
+            style={{ width: favoriteSize.badge, height: favoriteSize.badge }}
+          >
+            <Icon icon={Favorite} size={favoriteSize.icon} color="brand" />
+          </span>
+        )}
+
+        <div className="absolute bottom-[7%] left-[8%] right-[25%] flex flex-col gap-0.5">
+          {coverLabel && (
+            <span
+              className="truncate font-normal text-text-muted"
+              style={{ fontSize: textSize.label, lineHeight: `${textSize.label + 4}px` }}
+            >
+              {coverLabel}
+            </span>
+          )}
+          <span
+            className="line-clamp-3 text-text-primary"
             style={{
-              background: surfaceColor ?? "var(--color-surface-1)",
-              border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
-              borderRadius: t.r3,
-              boxShadow: FEATURE_SHADOW,
+              fontFamily: "var(--font-alter-bridge)",
+              fontSize: textSize.title,
+              fontWeight: 400,
+              lineHeight: `${textSize.title + 4}px`,
             }}
           >
-            {/* Favorite star indicator */}
-            {isFavorite && coverSize !== "xs" && coverSize !== "xxs" && (
-              <span
-                aria-label="Favorited"
-                className="absolute top-2.5 right-2.5 z-10 flex items-center justify-center w-6 h-6 rounded-full bg-surface-1/90 border border-border-gray-1 element-box-shadow"
-              >
-                <Icon icon={Favorite} size={13} color="brand" />
-              </span>
-            )}
-            {/* Book title — Alter Bridge, bottom-center */}
-            <span
-              className="absolute left-1/2 -translate-x-1/2 text-center select-none overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
-              style={{
-                bottom: bibleTitle.titleBottom,
-                fontSize: bibleTitle.fs,
-                fontFamily: "'Alter Bridge', serif",
-                fontWeight: 400,
-                maxWidth: "90%",
-              }}
-            >
-              {displayTitle}
-            </span>
-          </div>
+            {displayTitle}
+          </span>
         </div>
       </Tag>
     );
-    return contextMenu ? (
-      <ContextMenu menu={contextMenu}>{cover}</ContextMenu>
-    ) : cover;
+
+    return contextMenu ? <ContextMenu menu={contextMenu}>{cover}</ContextMenu> : cover;
   }
 
-  // ── Note page cover ─────────────────────────────────────────────────────────
-
   const n = { ...dimensions, ...NOTE[coverSize] };
+  const noteClassName = [
+    onClick && "transition-transform duration-150 hover:-translate-y-0.5",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const cover = (
     <div
@@ -163,17 +247,20 @@ export function FeatureCover({
       style={{
         ...coverStyle,
         position: "relative",
-        display: "flex", alignItems: "flex-end",
+        display: "flex",
+        alignItems: "flex-end",
         borderRadius: n.r1,
         cursor: onClick ? "pointer" : "default",
         flexShrink: 0,
       }}
-      className={onClick ? "transition-transform duration-150 hover:-translate-y-0.5" : undefined}
+      className={noteClassName || undefined}
     >
       {/* Backing card — peeks out at the bottom */}
       <div
         style={{
-          width: n.w, height: n.cardH, flexShrink: 0,
+          width: n.w,
+          height: n.cardH,
+          flexShrink: 0,
           background: "var(--color-surface-1)",
           border: "1px solid var(--color-border-gray-1)",
           boxShadow: FEATURE_SHADOW,
@@ -186,8 +273,10 @@ export function FeatureCover({
       <div
         style={{
           position: "absolute",
-          left: n.pad, right: n.pad,
-          top: 3, bottom: n.pad + 1,
+          left: n.pad,
+          right: n.pad,
+          top: 3,
+          bottom: n.pad + 1,
           background: "var(--color-surface-1)",
           border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
           boxShadow: FEATURE_SHADOW,
@@ -197,7 +286,8 @@ export function FeatureCover({
         {/* Page surface */}
         <div
           style={{
-            position: "absolute", inset: n.pad,
+            position: "absolute",
+            inset: n.pad,
             background: surfaceColor ?? "var(--color-surface-1)",
             border: `${innerBorderWidth}px solid var(--color-border-gray-1)`,
             boxShadow: FEATURE_SHADOW,
@@ -216,39 +306,53 @@ export function FeatureCover({
           {/* Title area at the top of the page */}
           <div style={{ padding: `${n.titlePad}px ${n.titlePad}px 0` }}>
             <div style={{ borderBottom: "1px solid var(--color-border-gray-1)", paddingBottom: 8 }}>
-              <p style={{
-                fontFamily: "var(--font-inter)", fontWeight: 500,
-                fontSize: n.titleFs, lineHeight: `${n.titleFs + 6}px`,
-                color: "var(--color-text-primary)", margin: 0,
-                overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-              }}>
+              <p
+                style={{
+                  fontFamily: "var(--font-inter)",
+                  fontWeight: 500,
+                  fontSize: n.titleFs,
+                  lineHeight: `${n.titleFs + 6}px`,
+                  color: "var(--color-text-primary)",
+                  margin: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {title}
               </p>
-              {subtitle && (
-                <p style={{
-                  fontFamily: "var(--font-inter)", fontWeight: 400,
-                  fontSize: n.subFs, lineHeight: `${n.subFs + 4}px`,
-                  color: "var(--color-text-muted)", margin: 0,
-                }}>
-                  {subtitle}
+              {(subtitle || label) && (
+                <p
+                  style={{
+                    fontFamily: "var(--font-inter)",
+                    fontWeight: 400,
+                    fontSize: n.subFs,
+                    lineHeight: `${n.subFs + 4}px`,
+                    color: "var(--color-text-muted)",
+                    margin: 0,
+                  }}
+                >
+                  {subtitle ?? label}
                 </p>
               )}
             </div>
           </div>
           {preview && (
             <div style={{ padding: `0 ${n.titlePad}px` }}>
-              <p style={{
-                margin: `${n.previewGap}px 0 0`,
-                fontFamily: "var(--font-inter)",
-                fontSize: n.previewFs,
-                lineHeight: `${n.previewLine}px`,
-                color: "var(--color-text-muted)",
-                display: "-webkit-box",
-                WebkitBoxOrient: "vertical",
-                WebkitLineClamp: n.previewLines,
-                overflow: "hidden",
-                overflowWrap: "anywhere",
-              }}>
+              <p
+                style={{
+                  margin: `${n.previewGap}px 0 0`,
+                  fontFamily: "var(--font-inter)",
+                  fontSize: n.previewFs,
+                  lineHeight: `${n.previewLine}px`,
+                  color: "var(--color-text-muted)",
+                  display: "-webkit-box",
+                  WebkitBoxOrient: "vertical",
+                  WebkitLineClamp: n.previewLines,
+                  overflow: "hidden",
+                  overflowWrap: "anywhere",
+                }}
+              >
                 {preview}
               </p>
             </div>
@@ -257,7 +361,6 @@ export function FeatureCover({
       </div>
     </div>
   );
-  return contextMenu ? (
-    <ContextMenu menu={contextMenu}>{cover}</ContextMenu>
-  ) : cover;
+
+  return contextMenu ? <ContextMenu menu={contextMenu}>{cover}</ContextMenu> : cover;
 }

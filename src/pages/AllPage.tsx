@@ -5,6 +5,7 @@ import { NoteFeatureContextMenu } from "@components/notes/NoteFeatureContextMenu
 import { NoteRenameDialog } from "@components/notes/NoteRenameDialog";
 import { Grid, UnorderedList } from "@Icons";
 import { useBibleBootstrap } from "@/hooks/useBible";
+import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useBibleStore } from "@/stores/bible.store";
 import { useNotesStore } from "@/stores/notes.store";
 import { useRecentStore } from "@/stores/recent.store";
@@ -59,6 +60,14 @@ export function AllPage() {
     () => recentItems.filter((item) => item.type === "note").map((item) => item.id),
     [recentItems],
   );
+  const recentBookIds = useMemo(
+    () => recentItems
+      .filter((item) => item.type === "book")
+      .map((item) => Number(item.id))
+      .filter(Number.isFinite),
+    [recentItems],
+  );
+  const chapterPreviews = useBibleChapterPreviews(recentBookIds);
 
   useEffect(() => {
     void loadNotes();
@@ -159,7 +168,9 @@ export function AllPage() {
                       size="md"
                       title={book?.name ?? item.label}
                       abbreviation={book?.abbreviation}
-                      surfaceColor={book ? bookCoverColors[book.id] ?? "var(--color-surface-1)" : undefined}
+                      bookOrder={book?.book_order ?? Number(item.id)}
+                      preview={book ? chapterPreviews[book.id] : undefined}
+                      surfaceColor={book ? bookCoverColors[book.id] : undefined}
                       isFavorite={book ? favoriteBookIds.includes(book.id) : false}
                       onClick={() => handleOpenRecent(item)}
                       contextMenu={book ? (close) => (
@@ -235,9 +246,10 @@ export function AllPage() {
                               size="xxs"
                               title={title}
                               abbreviation={book?.abbreviation}
+                              bookOrder={book?.book_order ?? (item.type === "book" ? Number(item.id) : undefined)}
                               subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
-                              preview={note ? getPreview(note.id) : undefined}
-                              surfaceColor={book ? bookCoverColors[book.id] ?? "var(--color-surface-1)" : note ? getNoteBackdropBg(metaByNote[note.id]?.backdrop) : undefined}
+                              preview={book ? chapterPreviews[book.id] : note ? getPreview(note.id) : undefined}
+                              surfaceColor={book ? bookCoverColors[book.id] : note ? getNoteBackdropBg(metaByNote[note.id]?.backdrop) : undefined}
                               isFavorite={book ? favoriteBookIds.includes(book.id) : note ? Boolean(metaByNote[note.id]?.isStarred) : false}
                               contextMenu={book ? (close) => (
                                 <BibleFeatureContextMenu

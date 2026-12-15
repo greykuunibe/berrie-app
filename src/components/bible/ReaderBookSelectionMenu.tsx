@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { Button, FeatureCover, Icon } from "@components/primitives";
 import { ChevronLeft, ChevronRight, Search } from "@Icons";
 import { CVSelector } from "./CVSelector";
@@ -7,6 +8,7 @@ export interface BookSelectionItem {
   id: number;
   name: string;
   abbreviation?: string;
+  bookOrder?: number;
   testament: "OT" | "NT";
   chapterCount: number;
 }
@@ -81,6 +83,9 @@ export function ReaderBookSelectionMenu({
       );
     });
   }, [books, query, testament]);
+  const chapterPreviews = useBibleChapterPreviews(
+    filteredBooks.map((book) => book.id),
+  );
 
   const chapters = useMemo(() => {
     const all = Array.from({ length: selectedBook.chapterCount }, (_, i) => i + 1);
@@ -181,6 +186,8 @@ export function ReaderBookSelectionMenu({
                 size="sm"
                 title={book.name}
                 abbreviation={book.abbreviation}
+                bookOrder={book.bookOrder ?? book.id}
+                preview={chapterPreviews[book.id]}
                 onClick={() => {
                   setSelectedBook(book);
                   setSelectedChapter(1);

@@ -8,6 +8,8 @@ interface SearchBarInputProps {
   centerPlaceholder: boolean;
   open: boolean;
   value: string;
+  menuId: string;
+  activeDescendantId?: string;
   onActivate: () => void;
   onChange: ChangeEventHandler<HTMLInputElement>;
   onKeyDown: KeyboardEventHandler<HTMLInputElement>;
@@ -21,6 +23,8 @@ export const SearchBarInput = forwardRef<HTMLDivElement, SearchBarInputProps>(
       centerPlaceholder,
       open,
       value,
+      menuId,
+      activeDescendantId,
       onActivate,
       onChange,
       onKeyDown,
@@ -37,6 +41,11 @@ export const SearchBarInput = forwardRef<HTMLDivElement, SearchBarInputProps>(
           icon={Search}
           placeholder={placeholder}
           value={value}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          aria-activedescendant={activeDescendantId}
           onChange={onChange}
           onKeyDown={onKeyDown}
           className={[

@@ -73,8 +73,8 @@ function crossRefCacheKey(
 
 /**
  * Pure cache-populating fetcher for cross-references + target verse texts.
- * Uses server-joined RPC when available, otherwise performs 3 batched queries
- * (cross_references + chapters batch + verses batch) instead of 60+ N+1 HTTP calls.
+ * Uses the server-joined RPC when available and fills missing verse texts with
+ * batched reads; otherwise fetches refs, chapters, and verses in batches.
  */
 async function fetchCrossRefBundle(
   bookId: number,
@@ -85,12 +85,14 @@ async function fetchCrossRefBundle(
   const cached = crossRefLRU.get(key);
   if (cached) return cached;
 
-  // 1. Prefer single server-joined RPC if deployed on Supabase
+  let refs: CrossReference[] | null = null;
+  const verseTexts: Record<string, string> = {};
+
+  // Prefer the server-joined RPC when deployed. Any missing texts are filled below.
   if (translationId) {
     const rpcRows = await tryFetchCrossRefsWithTextRpc(bookId, chapterNum, translationId);
     if (rpcRows) {
-      const refs: CrossReference[] = [];
-      const verseTexts: Record<string, string> = {};
+      refs = [];
       for (const row of rpcRows) {
         const { target_verse_text, ...ref } = row;
         refs.push(ref);
@@ -98,15 +100,10 @@ async function fetchCrossRefBundle(
           verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start}`] = target_verse_text;
         }
       }
-      const bundle = { refs, verseTexts };
-      crossRefLRU.set(key, bundle);
-      return bundle;
     }
   }
 
-  // 2. Fallback: 1 cross-refs query + 1 batched chapters query + batched verses query
-  const refs = await fetchCrossReferencesForChapter(bookId, chapterNum);
-  const verseTexts: Record<string, string> = {};
+  if (!refs) refs = await fetchCrossReferencesForChapter(bookId, chapterNum);
 
   if (translationId && refs.length > 0) {
     const targetBookIds = [...new Set(refs.map((r) => r.to_book_id))];
@@ -121,7 +118,17 @@ async function fetchCrossRefBundle(
       }
     }
 
-    if (targetChapterMap.size > 0) {
+    const missingVerseText = refs.some((ref) => {
+      const lastVerse = ref.to_verse_end ?? ref.to_verse_start;
+      for (let verseNumber = ref.to_verse_start; verseNumber <= lastVerse; verseNumber++) {
+        if (verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${verseNumber}`] === undefined) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    if (targetChapterMap.size > 0 && missingVerseText) {
       const versesByChapter = await fetchVersesBatch(
         [...targetChapterMap.keys()],
         translationId,
@@ -129,7 +136,8 @@ async function fetchCrossRefBundle(
       for (const [chId, meta] of targetChapterMap) {
         const verses = versesByChapter.get(chId) ?? [];
         for (const v of verses) {
-          verseTexts[`${meta.bookId}:${meta.chapterNum}:${v.number}`] = v.text;
+          const verseKey = `${meta.bookId}:${meta.chapterNum}:${v.number}`;
+          verseTexts[verseKey] ??= v.text;
         }
       }
     }

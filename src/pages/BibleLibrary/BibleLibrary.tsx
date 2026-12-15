@@ -9,6 +9,7 @@ import {
   ToggleGroup,
 } from "@components/primitives";
 import { Bible } from "@Icons";
+import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useBibleBootstrap } from "@/hooks/useBible";
 import { useBibleStore } from "@/stores/bible.store";
 import { useUIStore } from "@/stores/ui.store";
@@ -89,6 +90,7 @@ export function BibleLibrary() {
       }),
     [books, testament, activeCategory],
   );
+  const chapterPreviews = useBibleChapterPreviews(filtered.map((book) => book.id));
 
   const currentTestamentLabel =
     TESTAMENTS.find((item) => item.value === testament)?.label ?? "Old Testament";
@@ -207,7 +209,9 @@ export function BibleLibrary() {
                 size="md"
                 title={book.name}
                 abbreviation={book.abbreviation}
-                surfaceColor={bookCoverColors[book.id] ?? "var(--color-surface-1)"}
+                bookOrder={book.book_order}
+                preview={chapterPreviews[book.id]}
+                surfaceColor={bookCoverColors[book.id]}
                 isFavorite={favoriteBookIds.includes(book.id)}
                 onClick={() => handleOpenBook(book)}
                 contextMenu={(close) => (

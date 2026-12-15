@@ -881,12 +881,16 @@ function ConcordanceContent() {
   const currentBook = useBibleStore((s) => s.currentBook);
   const books       = useBibleStore((s) => s.books);
   const activeTranslation = useBibleStore((s) => s.activeTranslation);
+  const translations = useBibleStore((s) => s.translations);
+  const setActiveTranslation = useBibleStore((s) => s.setActiveTranslation);
   const chapterNum  = useReaderUIStore((s) => s.activeChapter);
   const openTab     = useTabsStore((s) => s.openTab);
 
   const refs       = useResourcesStore((s) => s.crossRefs);
   const verseTexts = useResourcesStore((s) => s.crossRefVerseTexts);
   const isLoading  = useResourcesStore((s) => s.isLoadingCrossRefs);
+  const [translationMenuRefId, setTranslationMenuRefId] = useState<number | null>(null);
+  const [translationMenuPos, setTranslationMenuPos] = useState({ top: 0, right: 0 });
 
   const booksById = useMemo(() => {
     const map = new Map(books.map((b) => [b.id, b]));
@@ -951,22 +955,43 @@ function ConcordanceContent() {
                 .filter(Boolean)
                 .join(" ");
               return (
-                <VerseCard
-                  key={ref.id}
-                  fullWidth
-                  reference={label}
-                  translation={activeTranslation?.abbreviation ?? "KJV"}
-                  text={verseText}
-                  className="cursor-pointer"
-                  onReferenceClick={() => {
-                    localStorage.setItem(`berrie-pos-${ref.to_book_id}`, String(ref.to_chapter));
-                    openTab({
-                      type: "reader",
-                      label: targetBook?.name ?? `Book ${ref.to_book_id}`,
-                      params: { bookId: String(ref.to_book_id) },
-                    });
-                  }}
-                />
+                <div key={ref.id}>
+                  <VerseCard
+                    fullWidth
+                    reference={label}
+                    translation={activeTranslation?.abbreviation ?? "KJV"}
+                    text={verseText}
+                    className="cursor-pointer"
+                    onReferenceClick={() => {
+                      localStorage.setItem(`berrie-pos-${ref.to_book_id}`, String(ref.to_chapter));
+                      openTab({
+                        type: "reader",
+                        label: targetBook?.name ?? `Book ${ref.to_book_id}`,
+                        params: { bookId: String(ref.to_book_id) },
+                      });
+                    }}
+                    onTranslationClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setTranslationMenuPos({
+                        top: Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 320)),
+                        right: Math.max(8, window.innerWidth - rect.right),
+                      });
+                      setTranslationMenuRefId((current) => current === ref.id ? null : ref.id);
+                    }}
+                  />
+                  {translationMenuRefId === ref.id && (
+                    <TranslationSelectorMenu
+                      translations={translations}
+                      selectedId={activeTranslation?.id ?? null}
+                      onSelect={(id) => {
+                        const translation = translations.find((item) => item.id === id);
+                        if (translation) setActiveTranslation(translation);
+                      }}
+                      onClose={() => setTranslationMenuRefId(null)}
+                      pos={translationMenuPos}
+                    />
+                  )}
+                </div>
               );
             })}
           </div>

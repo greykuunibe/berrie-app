@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MenuDivider, MenuItem } from "@components/primitives";
 import { AddNote, Color, Copy, Favorite, OpenPanel } from "@Icons";
+import { getBibleBookCoverColor } from "@/lib/bible-book-cover-colors";
 import { useUIStore } from "@/stores/ui.store";
 import { toast } from "@/lib/toast";
 import type { Book } from "@/types";
@@ -11,7 +12,7 @@ const BOOK_COLOR_SWATCHES: Array<{
   swatch: string;
   border: string;
 }> = [
-  { id: null, label: "Default", swatch: "#F5F5F4", border: "#D6D4D0" },
+  { id: null, label: "Default", swatch: "#C5D0D3", border: "#D6D4D0" },
   { id: "#FEF9EE", label: "Cream", swatch: "#FEF3C7", border: "#E5CF47" },
   { id: "#EFF6FF", label: "Sky", swatch: "#DBEAFE", border: "#93C5FD" },
   { id: "#F0FDF4", label: "Sage", swatch: "#DCFCE7", border: "#86EFAC" },
@@ -70,7 +71,10 @@ export function BibleFeatureContextMenu({
                 }}
                 className="w-6 h-6 rounded-full cursor-pointer transition-transform hover:scale-110"
                 style={{
-                  backgroundColor: swatch.swatch,
+                  backgroundColor:
+                    swatch.id === null
+                      ? getBibleBookCoverColor(book.book_order)
+                      : swatch.swatch,
                   border: `1.5px solid ${swatch.border}`,
                   outline: selected ? "2px solid var(--color-border-brand)" : undefined,
                   outlineOffset: selected ? 1 : undefined,

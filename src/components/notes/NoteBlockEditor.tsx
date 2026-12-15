@@ -39,10 +39,12 @@ import {
   parseAtVerseReference,
   resolveAtVerseReference,
   resolveVerseByIds,
+  type SelectedBibleVerse,
 } from "@/lib/verse-reference";
 import {
   formatFileSize,
   getBlockTintStyle,
+  getBlockTextColor,
   NOTE_COLOR_SWATCHES,
 } from "@/lib/note-templates";
 import { toast } from "@/lib/toast";
@@ -132,13 +134,47 @@ function getInlineFormatClasses(content: Record<string, unknown>): string {
   return classes.join(" ");
 }
 
-const INLINE_TEXT_TAGS = ["b", "strong", "i", "em", "u", "s", "strike", "br", "div", "p"];
+const INLINE_TEXT_TAGS = ["b", "strong", "i", "em", "u", "s", "strike", "br", "div", "p", "kbd"];
+const INLINE_VERSE_KBD_CLASS =
+  "px-1.5 py-0.5 rounded-md bg-surface-0 border border-border-gray-1 text-xs font-mono text-text-primary align-baseline cursor-help";
 
 function sanitizeInlineHtml(html: string): string {
-  return DOMPurify.sanitize(html, {
+  const sanitized = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: INLINE_TEXT_TAGS,
-    ALLOWED_ATTR: [],
+    ALLOWED_ATTR: [
+      "class",
+      "contenteditable",
+      "data-inline-verse",
+      "data-reference",
+      "data-translation",
+      "data-verse-text",
+    ],
   });
+  const container = document.createElement("div");
+  container.innerHTML = sanitized;
+  container.querySelectorAll("*").forEach((element) => {
+    const isInlineVerse =
+      element.tagName === "KBD" &&
+      element.getAttribute("data-inline-verse") === "true";
+    if (isInlineVerse) return;
+    [
+      "class",
+      "contenteditable",
+      "data-inline-verse",
+      "data-reference",
+      "data-translation",
+      "data-verse-text",
+    ].forEach((attribute) => element.removeAttribute(attribute));
+  });
+  container.querySelectorAll("kbd").forEach((kbd) => {
+    if (kbd.getAttribute("data-inline-verse") !== "true") {
+      kbd.replaceWith(...Array.from(kbd.childNodes));
+      return;
+    }
+    kbd.className = INLINE_VERSE_KBD_CLASS;
+    kbd.setAttribute("contenteditable", "false");
+  });
+  return container.innerHTML;
 }
 
 function escapeHtml(text: string): string {
@@ -146,7 +182,7 @@ function escapeHtml(text: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
+    .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
 
@@ -156,6 +192,10 @@ function getEditableHtml(content: Record<string, unknown>): string {
   }
   const text = typeof content.text === "string" ? content.text : "";
   return escapeHtml(text).replace(/\r\n?|\n/g, "<br>");
+}
+
+function createInlineVerseReferenceHtml(verse: SelectedBibleVerse): string {
+  return `<kbd data-inline-verse="true" data-reference="${escapeHtml(verse.reference)}" data-translation="${escapeHtml(verse.translation)}" data-verse-text="${escapeHtml(verse.text)}" contenteditable="false" class="${INLINE_VERSE_KBD_CLASS}">${escapeHtml(verse.reference)}</kbd>`;
 }
 
 interface AtVerseToken {
@@ -241,6 +281,24 @@ function findEditablePoint(
 
   function visit(node: Node): void {
     if (found.value) return;
+    if (
+      node instanceof HTMLElement &&
+      node.matches('kbd[data-inline-verse="true"]')
+    ) {
+      const parent = node.parentNode;
+      const index = parent
+        ? (Array.prototype.indexOf.call(parent.childNodes, node) as number)
+        : 0;
+      const length = getEditableText(node).length;
+      if (targetOffset <= currentOffset) {
+        found.value = { node: parent ?? root, offset: index };
+      } else if (targetOffset <= currentOffset + length) {
+        found.value = { node: parent ?? root, offset: index + 1 };
+      } else {
+        currentOffset += length;
+      }
+      return;
+    }
     const isBlock =
       node !== root &&
       node instanceof HTMLElement &&
@@ -396,6 +454,16 @@ interface FloatingToolbarState {
   selectedText: string;
 }
 
+interface InlineVersePreviewState {
+  element: HTMLElement;
+  reference: string;
+  translation: string;
+  text: string;
+  top: number;
+  left: number;
+  placement: "above" | "below";
+}
+
 const TOOLBAR_SWATCH_IDS: Array<Exclude<BlockTint, "none">> = [
   "green",
   "yellow",
@@ -459,6 +527,8 @@ export const NoteBlockEditor = forwardRef<
 
   const [translationMenuBlockId, setTranslationMenuBlockId] = useState<string | null>(null);
   const [resolvingVerseBlockId, setResolvingVerseBlockId] = useState<string | null>(null);
+  const [inlineVersePreview, setInlineVersePreview] = useState<InlineVersePreviewState | null>(null);
+  const inlineVerseCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingInlineVerseBlocks = useRef(new Set<string>());
 
   const [blockMenuId, setBlockMenuId] = useState<string | null>(null);
@@ -469,6 +539,46 @@ export const NoteBlockEditor = forwardRef<
     fromIndex: number;
     dropIndex: number;
   } | null>(null);
+
+  const clearInlineVerseCloseTimer = useCallback(() => {
+    if (inlineVerseCloseTimerRef.current) {
+      clearTimeout(inlineVerseCloseTimerRef.current);
+      inlineVerseCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleInlineVersePreviewClose = useCallback(() => {
+    clearInlineVerseCloseTimer();
+    inlineVerseCloseTimerRef.current = setTimeout(() => {
+      setInlineVersePreview(null);
+      inlineVerseCloseTimerRef.current = null;
+    }, 220);
+  }, [clearInlineVerseCloseTimer]);
+
+  const showInlineVersePreview = useCallback(
+    (element: HTMLElement) => {
+      clearInlineVerseCloseTimer();
+      const reference = element.dataset.reference ?? element.textContent?.trim() ?? "";
+      const text = element.dataset.verseText ?? "";
+      if (!reference) return;
+      const rect = element.getBoundingClientRect();
+      const placement = rect.top >= 170 ? "above" : "below";
+      const popoverWidth = Math.min(320, window.innerWidth * 0.9);
+      setInlineVersePreview({
+        element,
+        reference,
+        translation: element.dataset.translation ?? "KJV",
+        text,
+        top: placement === "above" ? rect.top : rect.bottom + 8,
+        left: Math.min(
+          Math.max(rect.left + rect.width / 2, popoverWidth / 2 + 8),
+          window.innerWidth - popoverWidth / 2 - 8,
+        ),
+        placement,
+      });
+    },
+    [clearInlineVerseCloseTimer],
+  );
 
   const sortedBlocks = useMemo(
     () => [...blocks].sort((a, b) => a.position - b.position),
@@ -607,6 +717,46 @@ export const NoteBlockEditor = forwardRef<
     return () => document.removeEventListener("mousedown", onDown);
   }, [blockMenuId, slashMenu, floatingToolbar, translationMenuBlockId]);
 
+  useEffect(() => {
+    if (!inlineVersePreview) return;
+
+    function isInlineVerseTarget(target: EventTarget | null): boolean {
+      return (
+        target instanceof Element &&
+        Boolean(
+          target.closest('kbd[data-inline-verse="true"]') ||
+            target.closest("[data-inline-verse-popover]")
+        )
+      );
+    }
+
+    function onPointerMove(event: PointerEvent) {
+      if (isInlineVerseTarget(event.target)) {
+        clearInlineVerseCloseTimer();
+      } else {
+        scheduleInlineVersePreviewClose();
+      }
+    }
+
+    function onMouseDown(event: MouseEvent) {
+      if (!isInlineVerseTarget(event.target)) setInlineVersePreview(null);
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setInlineVersePreview(null);
+    }
+
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      clearInlineVerseCloseTimer();
+    };
+  }, [inlineVersePreview, clearInlineVerseCloseTimer, scheduleInlineVersePreviewClose]);
+
   const focusBlockInput = useCallback((blockId: string, toEnd = true) => {
     requestAnimationFrame(() => {
       const el = inputRefs.current.get(blockId);
@@ -618,6 +768,22 @@ export const NoteBlockEditor = forwardRef<
         } else {
           setEditableSelection(el, 0);
         }
+      }
+    });
+  }, []);
+
+  const focusBlockAtEnd = useCallback((blockId: string) => {
+    requestAnimationFrame(() => {
+      const editor = inputRefs.current.get(blockId);
+      if (editor) {
+        editor.focus();
+        setEditableSelection(editor, getEditableText(editor).length);
+        return;
+      }
+      const blockElement = blockElRefs.current.get(blockId);
+      if (blockElement) {
+        blockElement.focus();
+        blockElement.scrollIntoView({ block: "nearest" });
       }
     });
   }, []);
@@ -808,52 +974,17 @@ export const NoteBlockEditor = forwardRef<
             .blocksByNote[noteId]
             ?.find((candidate) => candidate.id === blockId);
           const existingContent = currentBlock?.content ?? {};
+          const hasSurroundingText = Boolean(prefix.trim() || suffix.trim());
 
-          if (prefix.length > 0) {
+          if (hasSurroundingText) {
+            const text = `${prefix}${resolved.reference}${suffix}`;
+            const richHtml = `${prefixHtml}${createInlineVerseReferenceHtml(resolved)}${suffixHtml}`;
             await updateBlock(blockId, {
               type: "text",
-              content: { ...existingContent, text: prefix, richHtml: prefixHtml },
+              content: { ...existingContent, text, richHtml },
             });
-            const verseBlock = await insertBlockAfter(noteId, blockId, "bible_verse", {
-              ...resolved,
-            });
-            if (suffix.length > 0 && verseBlock) {
-              const afterBlock = await insertBlockAfter(
-                noteId,
-                verseBlock.id,
-                "text",
-                { ...existingContent, text: suffix, richHtml: suffixHtml },
-              );
-              if (afterBlock) {
-                onActiveBlockChange(afterBlock.id);
-                focusBlockInput(afterBlock.id, true);
-              }
-            } else if (opts.insertNextLine && verseBlock) {
-              const created = await insertBlockAfter(noteId, verseBlock.id, "text", { text: "" });
-              if (created) {
-                onActiveBlockChange(created.id);
-                focusBlockInput(created.id, false);
-              }
-            } else if (verseBlock) {
-              onActiveBlockChange(verseBlock.id);
-            }
-          } else {
-            await updateBlock(blockId, {
-              type: "bible_verse",
-              content: { ...resolved },
-            });
-            if (suffix.length > 0) {
-              const afterBlock = await insertBlockAfter(
-                noteId,
-                blockId,
-                "text",
-                { ...existingContent, text: suffix, richHtml: suffixHtml },
-              );
-              if (afterBlock) {
-                onActiveBlockChange(afterBlock.id);
-                focusBlockInput(afterBlock.id, true);
-              }
-            } else if (opts.insertNextLine) {
+
+            if (opts.insertNextLine && !suffix.trim()) {
               const created = await insertBlockAfter(noteId, blockId, "text", { text: "" });
               if (created) {
                 onActiveBlockChange(created.id);
@@ -862,8 +993,8 @@ export const NoteBlockEditor = forwardRef<
             } else {
               onActiveBlockChange(blockId);
             }
+            return true;
           }
-          return true;
         }
 
         await updateBlock(blockId, {
@@ -1089,8 +1220,7 @@ export const NoteBlockEditor = forwardRef<
         }
       }
 
-      // Turn a completed @reference token into a VerseCard, even when it sits
-      // between other text in the same block.
+      // Turn a completed @reference into an inline token or a verse block.
       if (block.type === "text") {
         const token = findAtVerseToken(nextText);
         if (token && !pendingInlineVerseBlocks.current.has(block.id)) {
@@ -1365,21 +1495,22 @@ export const NoteBlockEditor = forwardRef<
         return;
       }
 
-      // Backspace on empty block reverts to text or deletes block
-      if (e.key === "Backspace" && text === "") {
-        if (block.type !== "text") {
+      // Backspace on an empty block moves to the previous block, whatever its type.
+      if (e.key === "Backspace" && text.trim() === "") {
+        const prevBlock = sortedBlocks[index - 1];
+        if (prevBlock) {
           e.preventDefault();
-          await updateBlock(block.id, { type: "text", content: { text: "" } });
+          await deleteBlock(block.id);
+          onActiveBlockChange(prevBlock.id);
+          focusBlockAtEnd(prevBlock.id);
           return;
         }
-        if (sortedBlocks.length > 1) {
+        if (block.type !== "text") {
           e.preventDefault();
-          const prevBlock = sortedBlocks[index - 1];
-          await deleteBlock(block.id);
-          if (prevBlock) {
-            onActiveBlockChange(prevBlock.id);
-            focusBlockInput(prevBlock.id, true);
-          }
+          await updateBlock(block.id, {
+            type: "text",
+            content: { ...block.content, text: "", richHtml: undefined },
+          });
           return;
         }
       }
@@ -1412,6 +1543,7 @@ export const NoteBlockEditor = forwardRef<
       commitAtVerseReference,
       deleteBlock,
       filteredSlashCommands,
+      focusBlockAtEnd,
       focusBlockInput,
       handleEditableInput,
       insertBlockAfter,
@@ -1511,11 +1643,44 @@ export const NoteBlockEditor = forwardRef<
         onChange={(e) => void handleFileSelected(e)}
       />
 
+      {inlineVersePreview &&
+        createPortal(
+          <div
+            data-inline-verse-popover=""
+            className="fixed z-2000 w-80 max-w-[90vw]"
+            style={{
+              top: inlineVersePreview.top,
+              left: inlineVersePreview.left,
+              transform:
+                inlineVersePreview.placement === "above"
+                  ? "translate(-50%, calc(-100% - 8px))"
+                  : "translateX(-50%)",
+            }}
+            onPointerEnter={clearInlineVerseCloseTimer}
+            onPointerLeave={scheduleInlineVersePreviewClose}
+          >
+            <VerseCard
+              fullWidth
+              reference={inlineVersePreview.reference}
+              translation={inlineVersePreview.translation}
+              text={inlineVersePreview.text}
+            />
+          </div>,
+          document.body,
+        )}
+
       {sortedBlocks.map((block, idx) => {
         const isActive = activeBlockId === block.id;
         const c = block.content ?? {};
         const tintStyle = getBlockTintStyle(
           typeof c.tint === "string" ? c.tint : undefined,
+        );
+        const blockTextColor = getBlockTextColor(
+          typeof c.textColor === "string"
+            ? c.textColor
+            : typeof c.tint === "string"
+              ? c.tint
+              : undefined,
         );
         const inlineClasses = getInlineFormatClasses(c);
         const isMenuOpen = blockMenuId === block.id;
@@ -1549,11 +1714,26 @@ export const NoteBlockEditor = forwardRef<
           <div
             key={block.id}
             data-block-id={block.id}
+            tabIndex={-1}
             ref={(el) => {
               if (el) blockElRefs.current.set(block.id, el);
               else blockElRefs.current.delete(block.id);
             }}
             onClick={() => onActiveBlockChange(block.id)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Backspace" ||
+                event.defaultPrevented ||
+                event.target !== event.currentTarget
+              ) {
+                return;
+              }
+              const previousBlock = sortedBlocks[idx - 1];
+              if (!previousBlock) return;
+              event.preventDefault();
+              onActiveBlockChange(previousBlock.id);
+              focusBlockAtEnd(previousBlock.id);
+            }}
             onPointerMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const isNearBlockStart =
@@ -1702,6 +1882,7 @@ export const NoteBlockEditor = forwardRef<
                 >
                   <VerseCard
                     fullWidth
+                    textColor={blockTextColor ?? undefined}
                     reference={
                       typeof c.reference === "string" && c.reference
                         ? c.reference
@@ -1913,6 +2094,17 @@ export const NoteBlockEditor = forwardRef<
                       onSelect={(e) =>
                         handleEditableSelect(block.id, e.currentTarget)
                       }
+                      onMouseOver={(event) => {
+                        const target = event.target;
+                        if (!(target instanceof Element)) return;
+                        const inlineReference = target.closest<HTMLElement>(
+                          'kbd[data-inline-verse="true"]',
+                        );
+                        if (inlineReference) showInlineVersePreview(inlineReference);
+                      }}
+                      onMouseLeave={() => {
+                        if (inlineVersePreview) scheduleInlineVersePreviewClose();
+                      }}
                       onPaste={(e) => void handleTextPaste(e, block)}
                       onInput={(e) =>
                         handleEditableInput(block, e.currentTarget)
@@ -1933,6 +2125,7 @@ export const NoteBlockEditor = forwardRef<
                           ? "bg-surface-0 border border-border-gray-1 rounded-lg p-3"
                           : ""
                       }`}
+                      style={blockTextColor ? { color: blockTextColor } : undefined}
                     />
                   </div>
                 </div>

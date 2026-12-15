@@ -470,16 +470,16 @@ export function UILibrary() {
               <ComponentShowcase
                 id="feature-cover"
                 title="FeatureCover — Bible & Note"
-                description="BibleBookCover and NotePageCover (xxs, xs, sm, md, lg)"
+                description="Stacked paper covers for Bible books and notes (xxs, xs, sm, md, lg)"
                 canvasBg="surface-0"
               >
                 <div className="flex flex-col gap-6 w-full">
                   <div className="flex flex-wrap items-end justify-center gap-5">
-                    <FeatureCover type="bible" size="xxs" title="Gen" />
-                    <FeatureCover type="bible" size="xs" title="Gen" />
-                    <FeatureCover type="bible" size="sm" title="Genesis" />
-                    <FeatureCover type="bible" size="md" title="Psalms" />
-                    <FeatureCover type="bible" size="lg" title="Genesis" />
+                    <FeatureCover type="bible" size="xxs" title="Gen" bookOrder={1} preview="In the beginning God created the heavens and the earth." />
+                    <FeatureCover type="bible" size="xs" title="Gen" bookOrder={1} preview="In the beginning God created the heavens and the earth." />
+                    <FeatureCover type="bible" size="sm" title="Genesis" bookOrder={1} preview="In the beginning God created the heavens and the earth." />
+                    <FeatureCover type="bible" size="md" title="Psalms" bookOrder={19} preview="Blessed is the man that walketh not in the counsel of the ungodly." />
+                    <FeatureCover type="bible" size="lg" title="Genesis" bookOrder={1} preview="In the beginning God created the heavens and the earth." />
                   </div>
                   <div className="w-full h-px bg-border-gray-1" />
                   <div className="flex flex-wrap items-end justify-center gap-5">
@@ -774,6 +774,8 @@ export function UILibrary() {
                         type="bible"
                         size="sm"
                         title="Genesis"
+                        bookOrder={1}
+                        preview="In the beginning God created the heavens and the earth."
                       />
                     </ContextMenu>
                   </div>
@@ -1206,7 +1208,7 @@ export function UILibrary() {
                         onFormatBlockType={() => {}}
                         onToggleInlineFormat={() => {}}
                         onSetBlockAlign={() => {}}
-                        onSetBlockTint={() => {}}
+                        onSetBlockTextColor={() => {}}
                         onJumpToBlock={() => {}}
                       />
                     </div>

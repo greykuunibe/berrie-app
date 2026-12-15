@@ -50,7 +50,7 @@ interface NoteInspectorProps {
   onFormatBlockType: (type: NoteBlockType) => void;
   onToggleInlineFormat: (flag: "bold" | "underline" | "italic" | "strikethrough") => void;
   onSetBlockAlign: (align: BlockAlign) => void;
-  onSetBlockTint: (tint: BlockTint) => void;
+  onSetBlockTextColor: (color: BlockTint) => void;
   onJumpToBlock: (blockId: string) => void;
 }
 
@@ -108,7 +108,7 @@ export function NoteInspector({
   onFormatBlockType,
   onToggleInlineFormat,
   onSetBlockAlign,
-  onSetBlockTint,
+  onSetBlockTextColor,
   onJumpToBlock,
 }: NoteInspectorProps) {
   const [tab, setTab] = useState<RightTab>("insert");
@@ -117,7 +117,8 @@ export function NoteInspector({
   const activeContent = activeBlock?.content ?? {};
   const activeType = activeBlock?.type ?? "text";
   const activeAlign = (activeContent.align as BlockAlign | undefined) ?? "left";
-  const activeTint = (activeContent.tint as BlockTint | undefined) ?? "none";
+  const activeTextColor =
+    ((activeContent.textColor ?? activeContent.tint) as BlockTint | undefined) ?? "none";
 
   const citedVerses = useMemo(
     () => blocks.filter((b) => b.type === "bible_verse"),
@@ -127,7 +128,7 @@ export function NoteInspector({
   return (
     <aside
       aria-label="Note inspector"
-      className="w-[308px] max-w-[320px] shrink-0 h-full bg-surface-0 px-2 py-4 flex flex-col items-start gap-8 overflow-y-auto"
+      className="w-80  max-w-[320px] shrink-0 h-full bg-surface-0 px-2 py-4 flex flex-col items-start gap-8 overflow-y-auto"
     >
       {/* Top tab toggle (reuses shared ToggleGroup) */}
       <div className="w-full">
@@ -251,8 +252,8 @@ export function NoteInspector({
         <>
           {/* TEXT style pills */}
           <div className="w-full flex flex-col items-start gap-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
-              TEXT
+            <span className="text-sm font-medium capitalize text-text-primary px-0.5">
+              text
             </span>
             {TEXT_STYLE_ROWS.map((row, rowIdx) => (
               <div key={rowIdx} className="flex items-center gap-2 flex-wrap">
@@ -261,9 +262,9 @@ export function NoteInspector({
                   return (
                     <Button
                       key={item.type}
-                      variant={isCurrent ? "secondary" : "primary"}
+                      variant={isCurrent ? "brand" : "primary"}
                       size="md"
-                      className={`min-w-[92px] ${item.weightClass} ${
+                      className={`min-w-23 ${item.weightClass} ${
                         isCurrent ? "border-border-brand" : ""
                       }`}
                       onClick={() => onFormatBlockType(item.type)}
@@ -383,12 +384,12 @@ export function NoteInspector({
 
           {/* COLOR swatches (6 circular 40x40 buttons matching Figma) */}
           <div className="w-full flex flex-col items-start gap-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
-              COLOR
+            <span className="text-sm font-medium capitalize text-text-primary px-0.5">
+              color
             </span>
             <div className="flex items-center gap-2">
               {NOTE_COLOR_SWATCHES.map((swatch) => {
-                const isSelected = activeTint === swatch.id;
+                const isSelected = activeTextColor === swatch.id;
                 return (
                   <button
                     key={swatch.id}
@@ -397,7 +398,7 @@ export function NoteInspector({
                     aria-label={swatch.label}
                     aria-pressed={isSelected}
                     onClick={() =>
-                      onSetBlockTint(isSelected ? "none" : swatch.id)
+                      onSetBlockTextColor(isSelected ? "none" : swatch.id)
                     }
                     className="w-10 h-10 rounded-full shrink-0 transition-transform hover:scale-105 cursor-pointer"
                     style={{
@@ -416,8 +417,8 @@ export function NoteInspector({
 
           {/* FONT selector pills (Default, Serif, Mono) */}
           <div className="w-full flex flex-col items-start gap-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-text-primary px-0.5">
-              FONT
+            <span className="text-sm font-medium capitalize text-text-primary px-0.5">
+              font
             </span>
             <div className="flex items-center gap-2 flex-wrap">
               {FONT_OPTIONS.map((f) => {

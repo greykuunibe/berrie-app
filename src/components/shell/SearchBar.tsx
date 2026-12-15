@@ -1,4 +1,4 @@
-import { useCallback, useState, useRef, useEffect, useMemo } from "react";
+import { useCallback, useState, useRef, useEffect, useMemo, useId } from "react";
 import { useSearchStore } from "@/stores/search.store";
 import { useBibleStore } from "@/stores/bible.store";
 import { useNotesStore } from "@/stores/notes.store";
@@ -17,6 +17,12 @@ interface SearchBarProps {
   centerPlaceholder?: boolean;
 }
 
+type SearchMenuSelection =
+  | { type: "recent"; item: RecentItem }
+  | { type: "book"; item: Book }
+  | { type: "note"; item: NoteModel }
+  | { type: "verse"; item: VerseSearchResult };
+
 export function SearchBar({
   className,
   placeholder = "Search",
@@ -24,7 +30,10 @@ export function SearchBar({
 }: SearchBarProps) {
   const [open, setOpen]       = useState(false);
   const [isDebouncing, setIsDebouncing] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 0 });
+  const searchId = useId();
+  const menuId = `${searchId}-results`;
   const wrapperRef  = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -83,6 +92,20 @@ export function SearchBar({
       .slice(0, 5);
   }, [query, books]);
 
+  const selectableItems = useMemo<SearchMenuSelection[]>(() => {
+    if (!query.trim()) {
+      return recentItems.map((item) => ({ type: "recent", item }));
+    }
+
+    return [
+      ...matchingBooks.map((item) => ({ type: "book" as const, item })),
+      ...matchingNotes.map((item) => ({ type: "note" as const, item })),
+      ...(!isSearching && !isDebouncing
+        ? results.map((item) => ({ type: "verse" as const, item }))
+        : []),
+    ];
+  }, [query, recentItems, matchingBooks, matchingNotes, isSearching, isDebouncing, results]);
+
   useEffect(() => {
     if (open && books.length === 0) void loadBooks();
   }, [open, books.length, loadBooks]);
@@ -105,6 +128,7 @@ export function SearchBar({
       const r = wrapperRef.current.getBoundingClientRect();
       setMenuPos({ top: r.bottom + 4, left: r.left, width: r.width });
     }
+    setActiveIndex(-1);
     setOpen(true);
     requestAnimationFrame(() => wrapperRef.current?.querySelector("input")?.focus());
   }
@@ -112,6 +136,7 @@ export function SearchBar({
   const closeMenu = useCallback(() => {
     setOpen(false);
     setIsDebouncing(false);
+    setActiveIndex(-1);
     setQuery("");
     clearResults();
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -119,6 +144,7 @@ export function SearchBar({
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
+    setActiveIndex(-1);
     setQuery(val);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!val.trim()) {
@@ -199,21 +225,44 @@ export function SearchBar({
     closeMenu();
   }
 
+  function selectMenuItem(selection: SearchMenuSelection) {
+    switch (selection.type) {
+      case "recent":
+        handleOpenRecent(selection.item);
+        break;
+      case "book":
+        handleSelectBook(selection.item);
+        break;
+      case "note":
+        handleSelectNote(selection.item);
+        break;
+      case "verse":
+        handleSelectResult(selection.item);
+        break;
+    }
+  }
+
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Enter") return;
-    if (matchingBooks[0]) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (selectableItems.length === 0) return;
       event.preventDefault();
-      handleSelectBook(matchingBooks[0]);
+      setActiveIndex((current) => {
+        if (event.key === "ArrowDown") {
+          return current < 0 ? 0 : (current + 1) % selectableItems.length;
+        }
+        return current < 0
+          ? selectableItems.length - 1
+          : (current - 1 + selectableItems.length) % selectableItems.length;
+      });
       return;
     }
-    if (matchingNotes[0]) {
-      event.preventDefault();
-      handleSelectNote(matchingNotes[0]);
-      return;
-    }
-    if (!isSearching && !isDebouncing && results[0]) {
-      event.preventDefault();
-      handleSelectResult(results[0]);
+
+    if (event.key === "Enter") {
+      const selection = selectableItems[activeIndex] ?? selectableItems[0];
+      if (selection) {
+        event.preventDefault();
+        selectMenuItem(selection);
+      }
     }
   }
 
@@ -243,12 +292,18 @@ export function SearchBar({
         centerPlaceholder={centerPlaceholder}
         open={open}
         value={query}
+        menuId={menuId}
+        activeDescendantId={activeIndex >= 0 ? `${menuId}-item-${activeIndex}` : undefined}
         onActivate={openMenu}
         onChange={handleChange}
         onKeyDown={handleInputKeyDown}
       />
       <SearchBarMenu
         open={open}
+        menuId={menuId}
+        resultIdPrefix={`${menuId}-item`}
+        activeIndex={activeIndex}
+        onActiveIndexChange={setActiveIndex}
         position={menuPos}
         query={query}
         recentItems={recentItems}

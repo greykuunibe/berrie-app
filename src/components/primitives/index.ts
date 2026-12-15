@@ -5,8 +5,6 @@ export * from './GlobalError';
 export * from './Input';
 export * from './Icons';
 export { ShaderBackground } from './ShaderBackground';
-export * from './BookShader';
-export * from './bookShaderAccent';
 export * from './OTPInput';
 export * from './Menu';
 export * from './MenuItem';

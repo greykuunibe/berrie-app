@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
+import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useAnnotationStore } from "@/stores/annotation.store";
 import { Binoculars, Highlight, Notes, Bars } from "@Icons";
 import { ToggleGroup, FeatureCover, Input } from "@components/primitives";
@@ -82,6 +83,7 @@ export function ReaderLeftPanel({
   }, [deferredSearch, verseTextMap]);
 
   const normalizedQuery = deferredSearch.trim().toLowerCase();
+  const chapterPreviews = useBibleChapterPreviews([bookId]);
 
   return (
     <div className="flex flex-col h-full w-72 shrink-0 overflow-hidden px-2 py-4 gap-3">
@@ -91,6 +93,8 @@ export function ReaderLeftPanel({
           type="bible"
           size="xs"
           title=""
+          bookOrder={bookOrder}
+          preview={chapterPreviews[bookId]}
         />
         <span className="font-alter-bridge select-none text-4xl text-text-muted tracking-wider ">{bookName}</span>
       </div>

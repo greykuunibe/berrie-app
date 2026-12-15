@@ -9,7 +9,11 @@ interface RecentItemsListProps {
   items: RecentItem[];
   books: Book[];
   notes: Note[];
+  chapterPreviewsByBookId: Record<number, string>;
   onSelect: (item: RecentItem) => void;
+  resultIdPrefix: string;
+  activeIndex: number;
+  onActiveIndexChange: (index: number) => void;
   showHeading?: boolean;
 }
 
@@ -17,7 +21,11 @@ export function RecentItemsList({
   items,
   books,
   notes,
+  chapterPreviewsByBookId,
   onSelect,
+  resultIdPrefix,
+  activeIndex,
+  onActiveIndexChange,
   showHeading = true,
 }: RecentItemsListProps) {
   const blocksByNote = useNotesStore((s) => s.blocksByNote);
@@ -47,7 +55,7 @@ export function RecentItemsList({
         </h3>
       )}
       <div className="flex flex-col gap-1">
-        {items.map((item) => {
+        {items.map((item, index) => {
           if (item.type === "book") {
             const book = books.find((candidate) => String(candidate.id) === item.id);
             const title = book?.name ?? item.label;
@@ -57,7 +65,12 @@ export function RecentItemsList({
                 type="bible"
                 title={title}
                 abbreviation={book?.abbreviation}
+                bookOrder={book?.book_order ?? Number(item.id)}
+                preview={book ? chapterPreviewsByBookId[book.id] : undefined}
+                id={`${resultIdPrefix}-${index}`}
+                isActive={activeIndex === index}
                 ariaLabel={`Open ${title}`}
+                onMouseEnter={() => onActiveIndexChange(index)}
                 onClick={() => onSelect(item)}
               />
             );
@@ -73,6 +86,8 @@ export function RecentItemsList({
               type="note"
               title={title || "Untitled"}
               subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
+              id={`${resultIdPrefix}-${index}`}
+              isActive={activeIndex === index}
               preview={
                 note
                   ? (blocksByNote[note.id]
@@ -81,6 +96,7 @@ export function RecentItemsList({
                   : ""
               }
               ariaLabel={`Open note ${title}`}
+              onMouseEnter={() => onActiveIndexChange(index)}
               onClick={() => onSelect(item)}
             />
           );
