@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { FeatureCover, VerseCard } from "@components/primitives";
-import { RecentItemsList, SearchResultsSkeleton } from "@components/search";
+import { VerseCard } from "@components/primitives";
+import { RecentItemsList, SearchMenuItem, SearchResultsSkeleton } from "@components/search";
 import { buildNotePreview, formatRelativeTime } from "@/lib/note-templates";
 import type { VerseSearchResult } from "@/lib/search.service";
 import type { RecentItem } from "@/stores/recent.store";
@@ -61,7 +61,7 @@ export function SearchBarMenu({
           exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.1, ease: [0.16, 1, 0.3, 1] } }}
           transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
           style={{ position: "fixed", top: position.top, left: position.left, width: position.width, zIndex: 9999 }}
-          className="flex min-h-20 max-h-[min(50dvh,550px)] flex-col overflow-hidden rounded-xl border border-border-gray-1 bg-surface-1 p-2 element-box-shadow"
+          className="flex min-h-40 max-h-[min(50dvh,550px)] flex-col overflow-hidden rounded-xl border border-border-gray-1 bg-surface-1 p-2 element-box-shadow"
         >
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-none">
             {!query.trim() && recentItems.length > 0 && (
@@ -75,53 +75,37 @@ export function SearchBarMenu({
 
             {query.trim() && matchingBooks.length > 0 && (
               <>
-                <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Bible</h3>
+                <h3 className="p-2 text-xs font-semibold text-text-muted">Bible</h3>
                 {matchingBooks.map((book) => (
-                  <button
+                  <SearchMenuItem
                     key={book.id}
-                    type="button"
-                    aria-label={`Open ${book.name}`}
-                    className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                    type="bible"
+                    title={book.name}
+                    abbreviation={book.abbreviation}
+                    ariaLabel={`Open ${book.name}`}
                     onClick={() => onSelectBook(book)}
-                  >
-                    <FeatureCover
-                      type="bible"
-                      size="xxs"
-                      title={book.name}
-                      abbreviation={book.abbreviation}
-                    />
-                    <span className="min-w-0 truncate text-sm text-text-primary">{book.name}</span>
-                  </button>
+                  />
                 ))}
               </>
             )}
 
             {query.trim() && matchingNotes.length > 0 && (
               <>
-                <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Notes</h3>
+                <h3 className="p-2 text-xs font-medium text-text-muted">Notes</h3>
                 {matchingNotes.map((note) => (
-                  <button
+                  <SearchMenuItem
                     key={note.id}
-                    type="button"
-                    aria-label={`Open note ${note.title || "Untitled"}`}
-                    className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                    type="note"
+                    title={note.title.trim() || "Untitled"}
+                    subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
+                    preview={
+                      (blocksByNote[note.id]
+                        ? buildNotePreview(blocksByNote[note.id])
+                        : "") || notePreviewsById[note.id] || ""
+                    }
+                    ariaLabel={`Open note ${note.title || "Untitled"}`}
                     onClick={() => onSelectNote(note)}
-                  >
-                    <FeatureCover
-                      type="note"
-                      size="xxs"
-                      title={note.title.trim() || "Untitled"}
-                      subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
-                      preview={
-                        (blocksByNote[note.id]
-                          ? buildNotePreview(blocksByNote[note.id])
-                          : "") || notePreviewsById[note.id] || ""
-                      }
-                    />
-                    <span className="min-w-0 truncate text-sm text-text-primary">
-                      {note.title || "Untitled"}
-                    </span>
-                  </button>
+                  />
                 ))}
               </>
             )}
@@ -132,7 +116,7 @@ export function SearchBarMenu({
 
             {!isSearching && !isDebouncing && results.length > 0 && (
               <>
-                <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Verses</h3>
+                <h3 className="p-2 text-xs font-semibold text-text-muted">Verses</h3>
                 {results.map((result) => (
                   <VerseCard
                     key={result.verse_id}

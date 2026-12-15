@@ -4,6 +4,8 @@ import { ChevronDown } from "@Icons";
 export interface VerseCardProps {
   /** Scripture reference label (e.g. "Genesis 1:1") */
   reference: string;
+  /** Optional context label shown below the reference */
+  location?: string;
   /** Translation abbreviation shown in the top-right pill (e.g. "KJV", "BSB") */
   translation?: string;
   /** Scripture verse text */
@@ -24,6 +26,7 @@ export interface VerseCardProps {
  */
 export function VerseCard({
   reference,
+  location,
   translation = "KJV",
   text,
   fullWidth = false,
@@ -43,16 +46,19 @@ export function VerseCard({
         .join(" ")}
     >
       <div className="flex items-center justify-between gap-3 w-full">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onReferenceClick?.();
-          }}
-          className="text-xs font-medium leading-4 text-text-primary underline underline-offset-2 decoration-text-muted hover:text-text-brand hover:decoration-text-brand transition-colors cursor-pointer text-left truncate"
-        >
-          {reference}
-        </button>
+        <div className="flex min-w-0 flex-col">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReferenceClick?.();
+            }}
+            className="text-xs font-medium leading-4 text-text-primary underline underline-offset-2 decoration-text-muted hover:text-text-brand hover:decoration-text-brand transition-colors cursor-pointer text-left truncate"
+          >
+            {reference}
+          </button>
+          {location && <span className="text-xs leading-4 text-text-muted">{location}</span>}
+        </div>
 
         <Button
           variant="primary"

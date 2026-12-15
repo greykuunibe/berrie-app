@@ -1,9 +1,9 @@
 import { useEffect, useMemo } from "react";
-import { FeatureCover } from "@components/primitives";
 import { buildNotePreview, formatRelativeTime } from "@/lib/note-templates";
 import { useNotesStore } from "@/stores/notes.store";
 import type { Book, Note } from "@/types";
 import type { RecentItem } from "@/stores/recent.store";
+import { SearchMenuItem } from "./SearchMenuItem";
 
 interface RecentItemsListProps {
   items: RecentItem[];
@@ -52,23 +52,14 @@ export function RecentItemsList({
             const book = books.find((candidate) => String(candidate.id) === item.id);
             const title = book?.name ?? item.label;
             return (
-              <button
+              <SearchMenuItem
                 key={`book:${item.id}`}
-                type="button"
-                aria-label={`Open ${title}`}
-                className="flex items-center gap-3 w-full min-h-20.5 px-2 py-1.5 text-left rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
+                type="bible"
+                title={title}
+                abbreviation={book?.abbreviation}
+                ariaLabel={`Open ${title}`}
                 onClick={() => onSelect(item)}
-              >
-                <FeatureCover
-                  type="bible"
-                  size="xxs"
-                  title={title}
-                  abbreviation={book?.abbreviation}
-                />
-                <span className="min-w-0 text-sm text-text-primary truncate">
-                  {title}
-                </span>
-              </button>
+              />
             );
           }
 
@@ -77,30 +68,21 @@ export function RecentItemsList({
           );
           const title = note?.title.trim() || item.label;
           return (
-            <button
+            <SearchMenuItem
               key={`note:${item.id}`}
-              type="button"
-              aria-label={`Open note ${title}`}
-              className="flex items-center gap-3 w-full min-h-20.5 px-2 py-1.5 text-left rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
+              type="note"
+              title={title || "Untitled"}
+              subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
+              preview={
+                note
+                  ? (blocksByNote[note.id]
+                    ? buildNotePreview(blocksByNote[note.id])
+                    : "") || notePreviewsById[note.id] || ""
+                  : ""
+              }
+              ariaLabel={`Open note ${title}`}
               onClick={() => onSelect(item)}
-            >
-              <FeatureCover
-                type="note"
-                size="xxs"
-                title={title || "Untitled"}
-                subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
-                preview={
-                  note
-                    ? (blocksByNote[note.id]
-                      ? buildNotePreview(blocksByNote[note.id])
-                      : "") || notePreviewsById[note.id] || ""
-                    : ""
-                }
-              />
-              <span className="min-w-0 text-sm text-text-primary truncate">
-                {title}
-              </span>
-            </button>
+            />
           );
         })}
       </div>
