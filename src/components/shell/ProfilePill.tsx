@@ -4,19 +4,16 @@ import { Icon } from "@components/primitives/Icons";
 import { Button } from "@components/primitives";
 import {
   Profile,
-  Storage,
   Sync,
   Mail,
-  Bible,
   SignOut,
   ChevronDown,
   Download,
 } from "@Icons";
 import { useUserInitials } from "@/hooks/useCurrentUser";
-import { useTabsStore } from "@/stores/tabs.store";
 import { useNotesStore } from "@/stores/notes.store";
 import { useUIStore, type SettingsDialogSection } from "@/stores/ui.store";
-import { Menu, MenuDivider } from "@components/primitives/Menu";
+import { Menu } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/toast";
@@ -87,7 +84,6 @@ function ProfileMenu({
   onClose: () => void;
   onRequestSignOut: () => void;
 }) {
-  const openTab = useTabsStore((s) => s.openTab);
   const openSettingsDialog = useUIStore((s) => s.openSettingsDialog);
   const isSyncing = useNotesStore((s) => s.isSyncing);
   const syncNow = useNotesStore((s) => s.syncNow);
@@ -98,11 +94,6 @@ function ProfileMenu({
   const openSettings = (section: SettingsDialogSection) => {
     onClose();
     openSettingsDialog(section);
-  };
-
-  const openBibleLibrary = () => {
-    openTab({ type: "bible-library", label: "Bible Library", params: {} });
-    onClose();
   };
 
   const handleSync = async () => {
@@ -128,7 +119,6 @@ function ProfileMenu({
   return (
     <Menu>
       <MenuItem icon={Profile} label="Profile" onClick={() => openSettings("profile")} />
-      <MenuItem icon={Storage} label="Storage" onClick={() => openSettings("storage")} />
       <MenuItem icon={Download} label="Downloads" onClick={() => openSettings("downloads")} />
       <MenuItem
         icon={Sync}
@@ -138,8 +128,6 @@ function ProfileMenu({
         onClick={() => void handleSync()}
       />
       <MenuItem icon={Mail} label="Support" onClick={() => openSettings("support")} />
-      <MenuItem icon={Bible} label="Bible" onClick={openBibleLibrary} />
-      <MenuDivider />
       <MenuItem
         icon={SignOut}
         label="Sign out"

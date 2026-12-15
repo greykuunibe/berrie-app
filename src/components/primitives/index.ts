@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './buttonStyles';
 export * from './ConnectionError';
+export * from './GlobalError';
 export * from './Input';
 export * from './Icons';
 export { ShaderBackground } from './ShaderBackground';

@@ -1,18 +1,15 @@
 import { useCallback, useState, useRef, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
-import { FeatureCover, Input, VerseCard } from "@components/primitives";
-import { Search } from "@Icons";
-import { RecentItemsList, SearchResultsSkeleton } from "@components/search";
 import { useSearchStore } from "@/stores/search.store";
 import { useBibleStore } from "@/stores/bible.store";
 import { useNotesStore } from "@/stores/notes.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useRecentStore } from "@/stores/recent.store";
-import { buildNotePreview, extractBlockPlainText, formatRelativeTime } from "@/lib/note-templates";
+import { extractBlockPlainText } from "@/lib/note-templates";
 import type { VerseSearchResult } from "@/lib/search.service";
 import type { RecentItem } from "@/stores/recent.store";
 import type { Book, Note as NoteModel } from "@/types";
+import { SearchBarInput } from "./SearchBarInput";
+import { SearchBarMenu } from "./SearchBarMenu";
 
 interface SearchBarProps {
   className?: string;
@@ -238,137 +235,39 @@ export function SearchBar({
   }, [open, closeMenu]);
 
   return (
-    <div ref={wrapperRef} className={`${className ?? ""} ${!open ? "cursor-pointer" : ""}`.trim()} onClick={openMenu}>
-      <Input
-        icon={Search}
+    <>
+      <SearchBarInput
+        ref={wrapperRef}
+        className={className}
         placeholder={placeholder}
+        centerPlaceholder={centerPlaceholder}
+        open={open}
         value={query}
+        onActivate={openMenu}
         onChange={handleChange}
         onKeyDown={handleInputKeyDown}
-        className={[
-          !open && "cursor-pointer",
-          centerPlaceholder && "!pr-8 placeholder:text-center",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        readOnly={!open}
       />
-
-      {createPortal(
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              key="search-menu"
-              data-search-menu=""
-              initial={{ opacity: 0, y: -6, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.1, ease: [0.16, 1, 0.3, 1] } }}
-              transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-              style={{ position: "fixed", top: menuPos.top, left: menuPos.left, width: menuPos.width, zIndex: 9999 }}
-              className="flex min-h-[280px] max-h-[min(70vh,520px)] flex-col overflow-hidden rounded-xl border border-border-gray-1 bg-surface-1 py-1 element-box-shadow"
-            >
-              <div className="min-h-0 flex-1 overflow-y-auto scrollbar-none">
-              {/* ── Recently opened Bible books and notes ── */}
-              {!query.trim() && (
-                recentItems.length > 0 ? (
-                  <RecentItemsList
-                    items={recentItems}
-                    books={books}
-                    notes={notes}
-                    onSelect={handleOpenRecent}
-                  />
-                ) : null
-              )}
-
-              {/* ── Matching Bible books ── */}
-              {query.trim() && matchingBooks.length > 0 && (
-                <>
-                  <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Bible</h3>
-                  {matchingBooks.map((book) => (
-                    <button
-                      key={book.id}
-                      type="button"
-                      aria-label={`Open ${book.name}`}
-                      className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
-                      onClick={(e) => { e.stopPropagation(); handleSelectBook(book); }}
-                    >
-                      <FeatureCover
-                        type="bible"
-                        size="xxs"
-                        title={book.name}
-                        abbreviation={book.abbreviation}
-                      />
-                      <span className="min-w-0 truncate text-sm text-text-primary">{book.name}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-
-              {/* ── Matching Notes ── */}
-              {query.trim() && matchingNotes.length > 0 && (
-                <>
-                  <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Notes</h3>
-                  {matchingNotes.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      aria-label={`Open note ${n.title || "Untitled"}`}
-                      className="flex min-h-20.5 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
-                      onClick={(e) => { e.stopPropagation(); handleSelectNote(n); }}
-                    >
-                      <FeatureCover
-                        type="note"
-                        size="xxs"
-                        title={n.title.trim() || "Untitled"}
-                        subtitle={`Updated ${formatRelativeTime(n.updated_at)}`}
-                        preview={
-                          (blocksByNote[n.id]
-                            ? buildNotePreview(blocksByNote[n.id])
-                            : "") || notePreviewsById[n.id] || ""
-                        }
-                      />
-                      <span className="min-w-0 truncate text-sm text-text-primary">{n.title || "Untitled"}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-
-              {/* ── Search results ── */}
-              {(isSearching || isDebouncing || (query.trim() && isLoadingBooks && books.length === 0)) && (
-                <SearchResultsSkeleton rows={3} />
-              )}
-
-              {!isSearching && !isDebouncing && results.length > 0 && (
-                <>
-                  <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">Verses</h3>
-                  {results.map((r) => (
-                    <VerseCard
-                      key={r.verse_id}
-                      reference={`${r.book_name} ${r.chapter_num}:${r.verse_num}`}
-                      translation={activeTranslation}
-                      text={r.text}
-                      fullWidth
-                      className="my-1"
-                      onReferenceClick={() => handleSelectResult(r)}
-                    />
-                  ))}
-                </>
-              )}
-
-              {!isSearching && !isDebouncing && !isLoadingBooks && !results.length && !matchingNotes.length && !matchingBooks.length && query.trim() && (
-                <div className="py-6 text-center text-sm text-text-muted">
-                  No results for "{query}"
-                </div>
-              )}
-              </div>
-              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border-gray-1 px-3 py-2 text-xs text-text-muted">
-                <span>Press Enter</span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body,
-      )}
-    </div>
+      <SearchBarMenu
+        open={open}
+        position={menuPos}
+        query={query}
+        recentItems={recentItems}
+        books={books}
+        notes={notes}
+        matchingBooks={matchingBooks}
+        matchingNotes={matchingNotes}
+        blocksByNote={blocksByNote}
+        notePreviewsById={notePreviewsById}
+        isLoadingBooks={isLoadingBooks}
+        isSearching={isSearching}
+        isDebouncing={isDebouncing}
+        results={results}
+        activeTranslation={activeTranslation}
+        onSelectRecent={handleOpenRecent}
+        onSelectBook={handleSelectBook}
+        onSelectNote={handleSelectNote}
+        onSelectVerse={handleSelectResult}
+      />
+    </>
   );
 }

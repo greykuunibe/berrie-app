@@ -47,7 +47,7 @@ export function BibleLibrary() {
 
   const books = useBibleStore((s) => s.books);
   const isLoadingBooks = useBibleStore((s) => s.isLoadingBooks);
-  const error = useBibleStore((s) => s.error);
+  const booksError = useBibleStore((s) => s.booksError);
   const loadBooks = useBibleStore((s) => s.loadBooks);
   const selectBook = useBibleStore((s) => s.selectBook);
   const loadChapters = useBibleStore((s) => s.loadChapters);
@@ -186,7 +186,7 @@ export function BibleLibrary() {
 
       {/* Book grid */}
       <div className="pb-16">
-        {error ? (
+        {booksError ? (
           <div className="flex items-center justify-center py-32">
             <ConnectionError onRetry={loadBooks} />
           </div>

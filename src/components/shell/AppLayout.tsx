@@ -59,6 +59,8 @@ export function AppLayout() {
   const closePanel = useSidePanelStore((s) => s.close);
   const notes = useNotesStore((s) => s.notes);
   const currentNote = useNotesStore((s) => s.currentNote);
+  const noteMetaById = useNotesStore((s) => s.metaByNote);
+  const selectNote = useNotesStore((s) => s.selectNote);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const isReader = !outlet && activeTab?.type === "reader";
@@ -84,7 +86,17 @@ export function AppLayout() {
     isNotesTab && currentNote && !currentNote.is_deleted
       ? notes.find((n) => n.id === currentNote.id && !n.is_deleted) ?? null
       : null;
+  const isNoteEditor = Boolean(activeNote);
   const showAppSidebar = !activeNote && !isReader;
+
+  function handleNoteBack() {
+    if (!activeNote) return;
+    const parentNoteId = noteMetaById[activeNote.id]?.parentNoteId;
+    const parentNote = parentNoteId
+      ? notes.find((note) => note.id === parentNoteId && !note.is_deleted)
+      : null;
+    selectNote(parentNote ?? null);
+  }
 
   const leftPanelOpen = useReaderUIStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useReaderUIStore((s) => s.toggleLeftPanel);
@@ -101,7 +113,7 @@ export function AppLayout() {
         <div className={`grid flex-1 min-h-0 min-w-0 ${showAppSidebar ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-1"} grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl border border-border-gray-1 bg-surface-0`}>
           <TopBar
             className="col-span-full"
-            left={isReader ? (
+            left={isReader || isNoteEditor ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -110,7 +122,7 @@ export function AppLayout() {
                 icon={ArrowLeft}
                 className="hover:bg-surface-2"
                 aria-label="Go back"
-                onClick={handleReaderBack}
+                onClick={isReader ? handleReaderBack : handleNoteBack}
               />
             ) : showAppSidebar ? (
               <Button

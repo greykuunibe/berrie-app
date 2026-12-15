@@ -1,33 +1,30 @@
 import { useRouteError, isRouteErrorResponse, useNavigate } from "react-router-dom";
-import { Button } from "@components/primitives";
+import { GlobalError, type GlobalErrorCode } from "@components/primitives";
 
 export function RouteError() {
   const error = useRouteError();
   const navigate = useNavigate();
 
-  let message = "An unexpected error occurred.";
+  let code: GlobalErrorCode = "unexpected";
+  let details: string | undefined;
   if (isRouteErrorResponse(error)) {
-    message = error.statusText || `Error ${error.status}`;
+    if (error.status === 404) code = "not-found";
+    else if (error.status === 401) code = "unauthorized";
+    else if (error.status === 403) code = "forbidden";
+    else if (error.status >= 500) code = "server";
   } else if (error instanceof Error) {
-    message = error.message;
+    details = error.message;
   }
 
   return (
-    <div className="flex flex-col items-center justify-center h-full w-full gap-6 bg-surface-0 p-8">
-      <div className="flex flex-col items-center gap-3 max-w-sm text-center">
-        <p className="text-sm font-medium text-text-primary">Something went wrong</p>
-        <p className="text-xs text-text-muted font-mono bg-surface-2 px-3 py-2 rounded-lg">
-          {message}
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button variant="primary" size="sm" onClick={() => navigate(-1)}>
-          Go back
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => navigate("/app")}>
-          Home
-        </Button>
-      </div>
-    </div>
+    <GlobalError
+      code={code}
+      className="h-full"
+      details={details}
+      actions={[
+        { label: "Go back", onClick: () => navigate(-1) },
+        { label: "Home", onClick: () => navigate("/app"), variant: "ghost" },
+      ]}
+    />
   );
 }

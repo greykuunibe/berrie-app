@@ -33,7 +33,6 @@ import {
   type ReaderBookMenuView,
 } from "@components/bible";
 import { TopBar, ProfileIconButton } from "@components/shell";
-import { SearchModal } from "@components/search";
 import {
   BibleVersionMenu,
   ResourcePanelToggleBar,
@@ -132,7 +131,6 @@ const NAV_SECTIONS: NavSection[] = [
   { id: "profile-components", label: "Profile Icon & Card", group: "Shell & Navigation" },
   { id: "topbar", label: "Topbar", group: "Shell & Navigation" },
   { id: "menu", label: "NavItem & Menu", group: "Shell & Navigation" },
-  { id: "search-modal", label: "SearchModal", group: "Shell & Navigation" },
   { id: "cv-selector", label: "CVSelectCard", group: "Bible Reader" },
   { id: "reader-book-menu", label: "ReaderBookSelectionMenu", group: "Bible Reader" },
   { id: "verse-card", label: "Verse Card", group: "Bible Reader" },
@@ -783,19 +781,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 12. SEARCH MODAL ────────────────────────────────────────── */}
-            {show("search-modal") && (
-              <ComponentShowcase
-                id="search-modal"
-                title="SearchModal"
-                description="622px search dialog with pill input, Bible/Notes/Resources categories, and OpenPanel action rows"
-                canvasBg="surface-0"
-              >
-                <SearchModal />
-              </ComponentShowcase>
-            )}
-
-            {/* ── 13. CV SELECTOR ─────────────────────────────────────────── */}
+            {/* ── 12. CV SELECTOR ─────────────────────────────────────────── */}
             {show("cv-selector") && (
               <ComponentShowcase
                 id="cv-selector"
@@ -860,7 +846,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 14. READER BOOK SELECTION MENU ──────────────────────────── */}
+            {/* ── 13. READER BOOK SELECTION MENU ──────────────────────────── */}
             {show("reader-book-menu") && (
               <ComponentShowcase
                 id="reader-book-menu"
@@ -883,7 +869,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 15. VERSE CARD ──────────────────────────────────────────── */}
+            {/* ── 14. VERSE CARD ──────────────────────────────────────────── */}
             {show("verse-card") && (
               <ComponentShowcase
                 id="verse-card"
@@ -911,7 +897,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 16. TEXT SELECTION TOOLBAR ──────────────────────────────── */}
+            {/* ── 15. TEXT SELECTION TOOLBAR ──────────────────────────────── */}
             {show("text-selection-toolbar") && (
               <ComponentShowcase
                 id="text-selection-toolbar"
@@ -960,7 +946,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 17. ADD NOTE ────────────────────────────────────────────── */}
+            {/* ── 16. ADD NOTE ────────────────────────────────────────────── */}
             {show("add-note") && (
               <ComponentShowcase
                 id="add-note"
@@ -994,7 +980,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 18. VERSE BLOCK ─────────────────────────────────────────── */}
+            {/* ── 17. VERSE BLOCK ─────────────────────────────────────────── */}
             {show("verse-block") && (
               <ComponentShowcase
                 id="verse-block"
@@ -1047,7 +1033,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 19. CHAPTER BLOCK ───────────────────────────────────────── */}
+            {/* ── 18. CHAPTER BLOCK ───────────────────────────────────────── */}
             {show("chapter-block") && (
               <ComponentShowcase
                 id="chapter-block"
@@ -1117,7 +1103,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 20. RESOURCE CARD & BIBLE VERSION MENU ──────────────────── */}
+            {/* ── 19. RESOURCE CARD & BIBLE VERSION MENU ──────────────────── */}
             {show("resource-card") && (
               <ComponentShowcase
                 id="resource-card"
@@ -1143,7 +1129,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 21. RESOURCE PANEL TOGGLE BAR ───────────────────────────── */}
+            {/* ── 20. RESOURCE PANEL TOGGLE BAR ───────────────────────────── */}
             {show("resource-toggle-bar") && (
               <ComponentShowcase
                 id="resource-toggle-bar"
@@ -1155,7 +1141,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 22. RESOURCES PANEL ─────────────────────────────────────── */}
+            {/* ── 21. RESOURCES PANEL ─────────────────────────────────────── */}
             {show("resources-panel") && (
               <ComponentShowcase
                 id="resources-panel"
@@ -1180,7 +1166,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 23. SIDE PANE ───────────────────────────────────────────── */}
+            {/* ── 22. SIDE PANE ───────────────────────────────────────────── */}
             {show("side-pane") && (
               <ComponentShowcase
                 id="side-pane"
@@ -1234,7 +1220,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 24. NOTE BLOCKS & BODY ──────────────────────────────────── */}
+            {/* ── 23. NOTE BLOCKS & BODY ──────────────────────────────────── */}
             {show("note-blocks") && (
               <ComponentShowcase
                 id="note-blocks"
@@ -1301,7 +1287,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 25. SHADER BACKGROUND ───────────────────────────────────── */}
+            {/* ── 24. SHADER BACKGROUND ───────────────────────────────────── */}
             {show("shader") && (
               <ComponentShowcase id="shader" title="ShaderBackground" flush>
                 <div className="relative w-full h-56">
@@ -1310,7 +1296,7 @@ export function UILibrary() {
               </ComponentShowcase>
             )}
 
-            {/* ── 26. ICONS ───────────────────────────────────────────────── */}
+            {/* ── 25. ICONS ───────────────────────────────────────────────── */}
             {show("icons") && (
               <ComponentShowcase
                 id="icons"

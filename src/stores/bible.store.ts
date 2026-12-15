@@ -21,6 +21,7 @@ interface BibleStore {
   isLoadingChapters: boolean;
   isLoadingVerses: boolean;
   isLoadingTranslations: boolean;
+  booksError: string | null;
   error: string | null;
 
   // Actions
@@ -50,17 +51,18 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
   isLoadingChapters: false,
   isLoadingVerses: false,
   isLoadingTranslations: false,
+  booksError: null,
   error: null,
 
   loadBooks: async () => {
     if (get().isLoadingBooks || get().books.length > 0) return;
-    set({ isLoadingBooks: true, error: null });
+    set({ isLoadingBooks: true, booksError: null });
     try {
       const books = await fetchBooks();
-      set({ books, isLoadingBooks: false });
+      set({ books, booksError: null, isLoadingBooks: false });
     } catch (err) {
       console.error("[bible] loadBooks failed:", err);
-      set({ error: (err as Error).message, isLoadingBooks: false });
+      set({ booksError: (err as Error).message, isLoadingBooks: false });
     }
   },
 

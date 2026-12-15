@@ -42,6 +42,7 @@ export async function fetchBooks(signal?: AbortSignal): Promise<Book[]> {
   return dedupeInFlight(
     "bible:books",
     async (sharedSignal) => {
+      let remoteError: unknown;
       try {
         const { data, error } = await supabase
           .from("books")
@@ -52,8 +53,9 @@ export async function fetchBooks(signal?: AbortSignal): Promise<Book[]> {
           booksCache = data as Book[];
           return booksCache;
         }
-      } catch {
-        // Offline or transient network error — try local fallbacks below
+        remoteError = error;
+      } catch (error) {
+        remoteError = error;
       }
 
       // Desktop SQLite or web IndexedDB offline fallback
@@ -63,6 +65,7 @@ export async function fetchBooks(signal?: AbortSignal): Promise<Book[]> {
         return booksCache;
       }
 
+      if (remoteError) throw remoteError;
       return [];
     },
     signal,

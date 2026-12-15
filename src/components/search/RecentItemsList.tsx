@@ -42,8 +42,8 @@ export function RecentItemsList({
   return (
     <div className="flex flex-col gap-1">
       {showHeading && (
-        <h3 className="px-2 pt-2 text-xs font-semibold text-text-muted">
-          Recently Opened
+        <h3 className="px-2 pt-2 text-xs font-medium text-text-muted">
+          Recents
         </h3>
       )}
       <div className="flex flex-col gap-1">

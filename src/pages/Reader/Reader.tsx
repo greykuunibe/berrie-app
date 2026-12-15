@@ -674,13 +674,16 @@ export function Reader({ tabId, bookId }: ReaderProps) {
             animate={{ maxWidth: "100vw" }}
             exit={{ maxWidth: 0 }}
             transition={{ type: "spring", duration: 0.35, bounce: 0 }}
-            className="relative flex-3 min-w-0 h-full overflow-hidden mr-2 shadow-md rounded-3xl border border-border-gray-1 bg-surface-1"
+            className="relative flex h-full min-w-0 flex-3 overflow-hidden mr-2 shadow-md rounded-3xl border border-border-gray-1 bg-surface-1"
           >
-            <div className="absolute top-0 inset-x-0 z-10 flex items-center p-2">
-              <ResourcesPanelActions />
-            </div>
-            <div className="h-full overflow-hidden" style={{ paddingLeft: containerPx, paddingRight: containerPx }}>
-              <ResourcesPanelContent scrollSync={scrollSync} />
+            <div
+              data-resource-panel-scroll
+              className="absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto"
+            >
+              <div className="sticky top-0 z-10 flex shrink-0 items-center bg-surface-1 p-2">
+                <ResourcesPanelActions />
+              </div>
+              <ResourcesPanelContent scrollSync={scrollSync} contentPadding={containerPx} />
             </div>
           </motion.div>
         )}
@@ -759,14 +762,17 @@ export function Reader({ tabId, bookId }: ReaderProps) {
             exit={{ y: "100%" }}
             transition={{ type: "spring", duration: 0.4, bounce: 0 }}
           >
-            <div className="flex items-center px-4 pt-3 pb-1 shrink-0">
-              <div className="flex-1" />
-              <div className="w-10 h-1 rounded-full bg-border-gray-1" />
-              <div className="flex-1 flex justify-end">
-                <ResourcesPanelActions />
+            <div
+              data-resource-panel-scroll
+              className="absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto"
+            >
+              <div className="sticky top-0 z-10 flex shrink-0 items-center bg-surface-1 px-4 pt-3 pb-1">
+                <div className="flex-1" />
+                <div className="w-10 h-1 rounded-full bg-border-gray-1" />
+                <div className="flex-1 flex justify-end">
+                  <ResourcesPanelActions />
+                </div>
               </div>
-            </div>
-            <div className="flex-1 overflow-hidden">
               <ResourcesPanelContent scrollSync={scrollSync} />
             </div>
           </motion.div>

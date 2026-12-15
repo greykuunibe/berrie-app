@@ -880,6 +880,7 @@ function CompareContent() {
 function ConcordanceContent() {
   const currentBook = useBibleStore((s) => s.currentBook);
   const books       = useBibleStore((s) => s.books);
+  const activeTranslation = useBibleStore((s) => s.activeTranslation);
   const chapterNum  = useReaderUIStore((s) => s.activeChapter);
   const openTab     = useTabsStore((s) => s.openTab);
 
@@ -939,13 +940,25 @@ function ConcordanceContent() {
               const label = targetBook
                 ? `${targetBook.abbreviation} ${ref.to_chapter}:${range}`
                 : `${ref.to_chapter}:${range}`;
-              const verseText = verseTexts[`${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start}`];
+              const lastVerse = ref.to_verse_end ?? ref.to_verse_start;
+              const verseText = Array.from(
+                { length: Math.max(0, lastVerse - ref.to_verse_start + 1) },
+                (_, index) =>
+                  verseTexts[
+                    `${ref.to_book_id}:${ref.to_chapter}:${ref.to_verse_start + index}`
+                  ],
+              )
+                .filter(Boolean)
+                .join(" ");
               return (
-                <button
+                <VerseCard
                   key={ref.id}
-                  type="button"
-                  className="text-left group cursor-pointer"
-                  onClick={() => {
+                  fullWidth
+                  reference={label}
+                  translation={activeTranslation?.abbreviation ?? "KJV"}
+                  text={verseText}
+                  className="cursor-pointer"
+                  onReferenceClick={() => {
                     localStorage.setItem(`berrie-pos-${ref.to_book_id}`, String(ref.to_chapter));
                     openTab({
                       type: "reader",
@@ -953,12 +966,7 @@ function ConcordanceContent() {
                       params: { bookId: String(ref.to_book_id) },
                     });
                   }}
-                >
-                  <p className="text-sm font-semibold text-text-brand group-hover:underline mb-0.5">{label}</p>
-                  {verseText && (
-                    <p className="text-sm text-text-muted leading-relaxed line-clamp-2">{verseText}</p>
-                  )}
-                </button>
+                />
               );
             })}
           </div>
@@ -970,12 +978,18 @@ function ConcordanceContent() {
 
 // ── ResourcesPanelContent ──────────────────────────────────────────────────────
 
-export function ResourcesPanelContent({ scrollSync }: { scrollSync?: CompareScrollController }) {
+export function ResourcesPanelContent({
+  scrollSync,
+  contentPadding,
+}: {
+  scrollSync?: CompareScrollController;
+  contentPadding?: string;
+}) {
   const resourcesCount = useResourcesStore((s) => s.resources.length);
   const hasCommentaryResources = useResourcesStore((s) => s.commentaries.length > 0);
   const activeTab = useResourcesStore((s) => s.activeTab);
   const loadResources = useResourcesStore((s) => s.loadResources);
-  const panelScrollRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (resourcesCount === 0) void loadResources();
@@ -988,7 +1002,7 @@ export function ResourcesPanelContent({ scrollSync }: { scrollSync?: CompareScro
       scrollSync.registerCompareScroll(null);
       return;
     }
-    const el = panelScrollRef.current;
+    const el = selectionRef.current?.closest<HTMLDivElement>("[data-resource-panel-scroll]");
     if (!el) return;
     scrollSync.registerCompareScroll(el);
     const handler = () => scrollSync.onCompareScroll();
@@ -1000,13 +1014,22 @@ export function ResourcesPanelContent({ scrollSync }: { scrollSync?: CompareScro
   }, [activeTab, scrollSync]);
 
   return (
-    <div className="flex flex-col px-2 pt-12 items-center overflow-visible w-full h-full">
-      <SelectionContainer ref={panelScrollRef} className="flex flex-col flex-1 w-full overflow-hidden gap-8">
-        {activeTab === "commentary" && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
-        {activeTab === "concordance" && <ConcordanceContent />}
-        {activeTab === "compare" && <CompareContent />}
-      </SelectionContainer>
-    </div>
+    <SelectionContainer
+      ref={selectionRef}
+      className="flex w-full shrink-0 flex-col gap-8 px-2"
+      style={
+        contentPadding
+          ? {
+              paddingLeft: `calc(${contentPadding} + 0.5rem)`,
+              paddingRight: `calc(${contentPadding} + 0.5rem)`,
+            }
+          : undefined
+      }
+    >
+      {activeTab === "commentary" && <CommentaryContent hasCommentaryResources={hasCommentaryResources} />}
+      {activeTab === "concordance" && <ConcordanceContent />}
+      {activeTab === "compare" && <CompareContent />}
+    </SelectionContainer>
   );
 }
 
