@@ -33,7 +33,6 @@ const slideVariants = {
 export interface CVSelectorProps {
   title?: string;
   variant?: "lg" | "md";
-  plain?: boolean;
   items: number[];
   selected?: number | null;
   onSelect?: (n: number) => void;
@@ -53,7 +52,6 @@ export interface CVSelectorProps {
 export function CVSelector({
   title,
   variant = "lg",
-  plain = false,
   items,
   selected = null,
   onSelect,
@@ -118,8 +116,7 @@ export function CVSelector({
   const cardClass = [
     "flex flex-col items-start",
     v.card,
-    !plain && "bg-surface-1 border border-border-gray-1 element-box-shadow",
-    plain && "bg-surface-1",
+    "bg-surface-1",
     className,
   ]
     .filter(Boolean)

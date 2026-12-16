@@ -108,7 +108,7 @@ export function AppSidebar({ collapsed }: AppSidebarProps) {
               className={`flex h-8 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${activeDestination === "trash" ? "bg-surface-2 text-text-primary" : "text-text-muted hover:bg-surface-2 hover:text-text-primary"}`}
             >
               <Icon icon={Delete} size={18} color="muted" />
-              <span>Recently Deleted</span>
+              {/* <span>Recently Deleted</span> */}
             </button>
           </div>
         </>

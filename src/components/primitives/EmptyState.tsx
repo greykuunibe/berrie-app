@@ -19,7 +19,7 @@ export function EmptyState({ icon: Icon, title, action }: EmptyStateProps) {
         <Icon
           width={60}
           height={60}
-          className="text-text-muted/75"
+          className="text-text-muted"
           aria-hidden="true"
         />
       </div>
@@ -38,7 +38,7 @@ export function EmptyState({ icon: Icon, title, action }: EmptyStateProps) {
         </div>
 
         {action && (
-          <Button variant="secondary" size="md" onClick={action.onClick}>
+          <Button variant="primary" size="md" onClick={action.onClick}>
             {action.label}
           </Button>
         )}

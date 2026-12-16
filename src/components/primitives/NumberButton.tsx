@@ -6,7 +6,7 @@ export interface NumberButtonProps
   value?: number | string;
   /** `sm` = 40×40 (Figma Small), `lg` = 70×70 / fluid square (Figma Large). */
   size?: "sm" | "lg";
-  /** Highlights the tile with the brand gradient. */
+  /** Highlights the tile with the selected blue color. */
   active?: boolean;
   /** Renders the muted empty tile variant (used for table dimension pickers / blank slots). */
   empty?: boolean;
@@ -32,7 +32,7 @@ export function NumberButton({
           "flex items-center justify-center p-0.5 rounded-lg border transition-colors cursor-pointer select-none",
           fluid ? "aspect-square w-full" : size === "lg" ? "w-17.5 h-17.5" : "w-10 h-10",
           active
-            ? "brand-gradient border-border-brand element-box-shadow"
+            ? "bg-[#4c8bfa] border-[#4c8bfa] element-box-shadow"
             : "bg-surface-2 border-border-gray-1 hover:bg-surface-3",
           className,
         ]
@@ -63,7 +63,7 @@ export function NumberButton({
           "flex flex-1 self-stretch flex-col items-center justify-center transition-colors",
           isLarge ? "rounded-lg" : "rounded-[6px]",
           active
-            ? "brand-gradient border border-border-brand element-box-shadow"
+            ? "bg-[#4c8bfa] border border-[#4c8bfa] element-box-shadow"
             : "bg-surface-1 border border-border-gray-1 element-box-shadow hover:bg-surface-2",
         ].join(" ")}
       >

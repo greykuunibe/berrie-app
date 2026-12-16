@@ -101,7 +101,6 @@ export function ReaderLeftPanel({
 
       {/* Icon-only tab switcher */}
       <ToggleGroup
-        variant="toggle"
         value={activeTab}
         onChange={(v) => {
           if (activeTab === "search" && v !== "search") onSearchClear();
@@ -120,7 +119,6 @@ export function ReaderLeftPanel({
           ) : (
             <CVSelector
               title="Chapters"
-              plain
               variant="md"
               pageSize={30}
               items={chapterNumbers}

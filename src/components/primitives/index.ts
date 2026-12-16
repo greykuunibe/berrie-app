@@ -19,6 +19,5 @@ export * from './ResourceCard';
 export * from './FeatureCover';
 export * from './FeatureCoverGrid';
 export * from './NumberButton';
-export * from './ProfileCard';
 export * from './VerseCard';
 export * from './ErrorBoundary';

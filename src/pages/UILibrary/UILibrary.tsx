@@ -12,19 +12,28 @@ import {
   MenuItem,
   NumberButton,
   OTPInput,
-  ProfileCard,
   ResourceCard,
   ToggleGroup,
   VerseCard,
 } from "@components/primitives";
-import { CVSelector, ChapterBlock, NoteSelectToolbar, VerseBlock } from "@components/bible";
-import { ProfileIconButton, TopBar } from "@components/shell";
-import { ResourcePanelToggleBar } from "@components/resources";
+import {
+  AddNoteBadge,
+  ChapterBlock,
+  CVSelector,
+  NoteSelectToolbar,
+  ResourcesPanelActions,
+  ResourcesPanelContent,
+  VerseBlock,
+} from "@components/bible";
+import { ProfilePill, TopBar } from "@components/shell";
+import { SearchBar } from "@components/shell/SearchBar";
+import { BibleVersionMenu, ResourcePanelToggleBar } from "@components/resources";
 import { HeadingBlock, BodyTextBlock, ListItemBlock, DividerBlock } from "@components/notes";
 import type { ResourceCategoryTab } from "@components/resources";
 import { ComponentShowcase } from "./ComponentShowcase";
 import * as IconSet from "@components/primitives/Icons/Icons";
 import type { IconComponent } from "@components/primitives/Icons";
+import { PanelLeft } from "lucide-react";
 import {
   Add,
   Bible,
@@ -57,7 +66,8 @@ const CATALOG_GROUPS = [
       { id: "number-button", label: "Number button" },
       { id: "feature-cover", label: "Feature cover" },
       { id: "verse-card", label: "Verse card" },
-      { id: "menu", label: "Menu" },
+      { id: "nav-item", label: "Nav item" },
+      { id: "nav-menu", label: "Nav menu" },
       { id: "empty-state", label: "Empty state" },
       { id: "loading", label: "Loading" },
     ],
@@ -76,17 +86,23 @@ const CATALOG_GROUPS = [
       { id: "verse-block", label: "Verse block" },
       { id: "chapter-block", label: "Chapter block" },
       { id: "selection-toolbar", label: "Selection toolbar" },
+      { id: "add-note", label: "Add note" },
     ],
   },
   {
     label: "Notes",
-    items: [{ id: "note-blocks", label: "Note blocks" }],
+    items: [
+      { id: "note-blocks", label: "Note blocks" },
+      { id: "document-body", label: "Document body" },
+    ],
   },
   {
     label: "Resources",
     items: [
       { id: "resource-card", label: "Resource card" },
-      { id: "resource-tabs", label: "Resource tabs" },
+      { id: "bible-version-menu", label: "Bible version menu" },
+      { id: "resource-library-tabs", label: "Resource library tabs" },
+      { id: "reader-resources", label: "Reader resource panel" },
     ],
   },
   {
@@ -100,8 +116,10 @@ export function UILibrary() {
   const [iconQuery, setIconQuery] = useState("");
   const [otp, setOtp] = useState<string[]>(Array(6).fill(""));
   const [toggleValue, setToggleValue] = useState("grid");
+  const [selectedNavItem, setSelectedNavItem] = useState(false);
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [selectedChapter, setSelectedChapter] = useState<number | null>(3);
+  const [selectedVersion, setSelectedVersion] = useState<string | number>("bsb");
   const [resourceTab, setResourceTab] = useState<ResourceCategoryTab>("all");
 
   const visibleGroups = useMemo(() => {
@@ -205,8 +223,6 @@ export function UILibrary() {
                       {show("toggle-group") && (
                         <ComponentShowcase id="toggle-group" title="Toggle group">
                           <ToggleGroup
-                            variant="toggle"
-                            appearance="elevated"
                             value={toggleValue}
                             onChange={setToggleValue}
                             options={[
@@ -233,37 +249,63 @@ export function UILibrary() {
                       )}
                       {show("button-trigger") && (
                         <ComponentShowcase id="button-trigger" title="Button trigger">
-                          <ButtonTrigger
-                            open={triggerOpen}
-                            onClick={() => setTriggerOpen((value) => !value)}
-                          >
-                            Genesis 1
-                          </ButtonTrigger>
+                          <div className="flex flex-col items-center gap-2">
+                            <ButtonTrigger
+                              open={triggerOpen}
+                              onClick={() => setTriggerOpen((value) => !value)}
+                            >
+                              Genesis 1
+                            </ButtonTrigger>
+                            {triggerOpen && (
+                              <Menu size="sm">
+                                <MenuItem label="Chapter 1" onClick={() => setTriggerOpen(false)} />
+                                <MenuItem label="Chapter 2" onClick={() => setTriggerOpen(false)} />
+                              </Menu>
+                            )}
+                          </div>
                         </ComponentShowcase>
                       )}
                       {show("number-button") && (
                         <ComponentShowcase id="number-button" title="Number button">
-                          <div className="flex min-h-20 items-center justify-center">
-                            <NumberButton value={3} active />
+                          <div className="flex min-h-20 items-center justify-center gap-3">
+                            {[1, 2, 3].map((number) => (
+                              <NumberButton key={number} value={number} active={number === 3} />
+                            ))}
                           </div>
                         </ComponentShowcase>
                       )}
                       {show("feature-cover") && (
-                        <ComponentShowcase id="feature-cover" title="Feature cover" className="md:col-span-2">
-                          <div className="flex flex-wrap items-end justify-center gap-8">
-                            <FeatureCover
-                              type="bible"
-                              size="sm"
-                              title="Genesis"
-                              preview="In the beginning God created the heavens and the earth."
-                            />
-                            <FeatureCover
-                              type="note"
-                              size="sm"
-                              title="Study Notes"
-                              subtitle="Updated today"
-                              preview="The Lord is my shepherd; I shall not want."
-                            />
+                        <ComponentShowcase id="feature-cover" title="Feature cover" className="md:col-span-2 xl:col-span-3">
+                          <div className="flex flex-col gap-6">
+                            <div>
+                              <p className="mb-2 text-xs font-medium text-text-muted">Bible</p>
+                              <div className="flex items-end gap-6 overflow-x-auto pb-2">
+                                {["Genesis", "Exodus", "Psalms"].map((title) => (
+                                  <FeatureCover
+                                    key={title}
+                                    type="bible"
+                                    size="md"
+                                    title={title}
+                                    preview="In the beginning God created the heavens and the earth."
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                            <div>
+                              <p className="mb-2 text-xs font-medium text-text-muted">Note</p>
+                              <div className="flex items-end gap-6 overflow-x-auto pb-2">
+                                {["Study Notes", "Sermon Notes", "Prayer Journal"].map((title) => (
+                                  <FeatureCover
+                                    key={title}
+                                    type="note"
+                                    size="md"
+                                    title={title}
+                                    subtitle="Updated today"
+                                    preview="The Lord is my shepherd; I shall not want."
+                                  />
+                                ))}
+                              </div>
+                            </div>
                           </div>
                         </ComponentShowcase>
                       )}
@@ -278,22 +320,34 @@ export function UILibrary() {
                           </div>
                         </ComponentShowcase>
                       )}
-                      {show("menu") && (
-                        <ComponentShowcase id="menu" title="Menu">
-                          <div className="flex justify-center">
-                            <Menu>
-                              <MenuItem icon={Bible} label="Open book" onClick={() => {}} />
-                              <MenuItem icon={Favorite} label="Add to favorites" onClick={() => {}} />
-                              <MenuDivider />
-                              <MenuItem icon={Delete} label="Delete note" danger onClick={() => {}} />
-                            </Menu>
-                          </div>
+                      {show("nav-item") && (
+                        <ComponentShowcase id="nav-item" title="Nav item">
+                          <MenuItem
+                            icon={Bible}
+                            label="Bible Library"
+                            selected={selectedNavItem}
+                            onClick={() => setSelectedNavItem((selected) => !selected)}
+                          />
+                        </ComponentShowcase>
+                      )}
+                      {show("nav-menu") && (
+                        <ComponentShowcase id="nav-menu" title="Nav menu">
+                          <Menu>
+                            <MenuItem icon={Bible} label="Open book" onClick={() => {}} />
+                            <MenuItem icon={Favorite} label="Add to favorites" onClick={() => {}} />
+                            <MenuDivider />
+                            <MenuItem icon={Delete} label="Delete note" danger onClick={() => {}} />
+                          </Menu>
                         </ComponentShowcase>
                       )}
                       {show("empty-state") && (
                         <ComponentShowcase id="empty-state" title="Empty state">
                           <div className="flex justify-center py-3">
-                            <EmptyState icon={Notes} title="No notes yet" />
+                            <EmptyState
+                              icon={Notes}
+                              title="No notes yet"
+                              action={{ label: "New note", onClick: () => {} }}
+                            />
                           </div>
                         </ComponentShowcase>
                       )}
@@ -313,22 +367,31 @@ export function UILibrary() {
                         <ComponentShowcase id="topbar" title="Top bar" className="md:col-span-2 xl:col-span-3">
                           <div className="rounded-lg border border-border-gray-1 bg-surface-1">
                             <TopBar
-                              left={<span className="text-sm font-medium">Berrie</span>}
-                              right={
-                                <div className="flex items-center gap-2">
-                                  <Button variant="primary" size="sm" icon={Search}>Search</Button>
-                                  <ProfileIconButton open={false} initials="GK" />
-                                </div>
+                              left={
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  iconButton
+                                  iconSize={18}
+                                  icon={PanelLeft}
+                                  aria-label="Toggle sidebar"
+                                />
                               }
+                              center={
+                                <SearchBar
+                                  className="w-[clamp(160px,35vw,480px)]"
+                                  placeholder="Search"
+                                />
+                              }
+                              right={<ProfilePill />}
                             />
                           </div>
                         </ComponentShowcase>
                       )}
                       {show("profile") && (
-                        <ComponentShowcase id="profile" title="Profile">
-                          <div className="flex flex-wrap items-center justify-center gap-5">
-                            <ProfileIconButton open={false} initials="GK" />
-                            <ProfileCard name="Grace K." onEdit={() => {}} />
+                        <ComponentShowcase id="profile" title="Profile icon">
+                          <div className="flex min-h-20 items-center justify-center">
+                            <ProfilePill />
                           </div>
                         </ComponentShowcase>
                       )}
@@ -340,7 +403,6 @@ export function UILibrary() {
                       {show("chapter-selector") && (
                         <ComponentShowcase id="chapter-selector" title="Chapter selector">
                           <CVSelector
-                            title="Chapters"
                             variant="md"
                             items={Array.from({ length: 12 }, (_, index) => index + 1)}
                             selected={selectedChapter}
@@ -383,26 +445,70 @@ export function UILibrary() {
                           </div>
                         </ComponentShowcase>
                       )}
+                      {show("add-note") && (
+                        <ComponentShowcase id="add-note" title="Add note">
+                          <div className="flex min-h-20 items-center justify-center">
+                            <AddNoteBadge
+                              title="Genesis Study"
+                              subtitle="Updated today"
+                              preview="The creation account opens by naming God as the source of all things."
+                              onOpenNote={() => {}}
+                            />
+                          </div>
+                        </ComponentShowcase>
+                      )}
                     </>
                   )}
 
-                  {group.label === "Notes" && show("note-blocks") && (
-                    <ComponentShowcase id="note-blocks" title="Note blocks" className="md:col-span-2 xl:col-span-3">
-                      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 rounded-lg border border-border-gray-1 bg-surface-1 p-5">
-                        <HeadingBlock variant="h1">In the Beginning</HeadingBlock>
-                        <BodyTextBlock>
-                          Opening verse establishes God as the author of creation.
-                        </BodyTextBlock>
-                        <ListItemBlock>Light is separated from darkness.</ListItemBlock>
-                        <DividerBlock />
-                        <VerseCard
-                          fullWidth
-                          reference="Genesis 1:1"
-                          translation="KJV"
-                          text="In the beginning God created the heaven and the earth."
-                        />
-                      </div>
-                    </ComponentShowcase>
+                  {group.label === "Notes" && (
+                    <>
+                      {show("note-blocks") && (
+                        <ComponentShowcase id="note-blocks" title="Note blocks" className="md:col-span-2 xl:col-span-3">
+                          <div className="mx-auto flex w-full max-w-180 flex-col">
+                            <HeadingBlock variant="h1">In the Beginning</HeadingBlock>
+                            <BodyTextBlock>
+                              Opening verse establishes God as the author of creation.
+                            </BodyTextBlock>
+                            <ListItemBlock>Light is separated from darkness.</ListItemBlock>
+                            <DividerBlock />
+                            <VerseCard
+                              fullWidth
+                              reference="Genesis 1:1"
+                              translation="KJV"
+                              text="In the beginning God created the heaven and the earth."
+                            />
+                          </div>
+                        </ComponentShowcase>
+                      )}
+                      {show("document-body") && (
+                        <ComponentShowcase id="document-body" title="Document body" className="md:col-span-2 xl:col-span-3">
+                          <div className="max-h-[560px] overflow-y-auto px-4 py-6 sm:px-8">
+                            <div className="mx-auto flex w-full max-w-180 flex-col">
+                              <div className="border-b border-border-gray-1 px-1 pb-2">
+                                <input
+                                  value="Genesis Study"
+                                  readOnly
+                                  aria-label="Document title"
+                                  className="w-full bg-transparent text-[32px] font-semibold leading-10.5 tracking-tight text-text-primary outline-none"
+                                />
+                              </div>
+                              <div className="mt-4 flex flex-col">
+                                <HeadingBlock variant="h2">Creation</HeadingBlock>
+                                <BodyTextBlock>
+                                  God creates the heavens and the earth, then brings light into the world.
+                                </BodyTextBlock>
+                                <VerseCard
+                                  fullWidth
+                                  reference="Genesis 1:1"
+                                  translation="KJV"
+                                  text="In the beginning God created the heaven and the earth."
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </ComponentShowcase>
+                      )}
+                    </>
                   )}
 
                   {group.label === "Resources" && (
@@ -419,13 +525,36 @@ export function UILibrary() {
                           />
                         </ComponentShowcase>
                       )}
-                      {show("resource-tabs") && (
-                        <ComponentShowcase id="resource-tabs" title="Resource tabs" className="md:col-span-2">
+                      {show("bible-version-menu") && (
+                        <ComponentShowcase id="bible-version-menu" title="Bible version menu">
+                          <BibleVersionMenu
+                            selectedId={selectedVersion}
+                            onSelect={setSelectedVersion}
+                          />
+                        </ComponentShowcase>
+                      )}
+                      {show("resource-library-tabs") && (
+                        <ComponentShowcase id="resource-library-tabs" title="Resource library tabs" className="md:col-span-2">
                           <div className="overflow-x-auto">
                             <ResourcePanelToggleBar
                               value={resourceTab}
                               onChange={setResourceTab}
                             />
+                          </div>
+                        </ComponentShowcase>
+                      )}
+                      {show("reader-resources") && (
+                        <ComponentShowcase id="reader-resources" title="Reader resource panel" className="md:col-span-2 xl:col-span-3">
+                          <div className="relative flex h-[560px] min-w-0 overflow-hidden rounded-2xl border border-border-gray-1 bg-surface-1">
+                            <div
+                              data-resource-panel-scroll
+                              className="absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto"
+                            >
+                              <div className="sticky top-0 z-10 flex shrink-0 items-center bg-surface-1 p-2">
+                                <ResourcesPanelActions />
+                              </div>
+                              <ResourcesPanelContent />
+                            </div>
                           </div>
                         </ComponentShowcase>
                       )}

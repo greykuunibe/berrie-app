@@ -11,4 +11,3 @@ export * from "./ReaderLeftPanel";
 export * from "./AddNoteBadge";
 export * from "@components/primitives/VerseCard";
 export * from "./TextSelectionPillToolbar";
-export * from "./ReaderBookSelectionMenu";

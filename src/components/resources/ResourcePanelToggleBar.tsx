@@ -22,7 +22,8 @@ const RESOURCE_TABS = [
 ];
 
 /**
- * Figma `Resource Panel Toggle Bar` — Elevated pill bar with All, Commentary, Lexicon, Concordance, Maps.
+ * Resource category tabs used by ResourcesPanelView. The Reader side panel uses
+ * ResourcesPanelActions for Commentary, Cross-refs, and Compare tabs.
  */
 export function ResourcePanelToggleBar({
   value,
@@ -30,8 +31,6 @@ export function ResourcePanelToggleBar({
 }: ResourcePanelToggleBarProps) {
   return (
     <ToggleGroup
-      variant="toggle"
-      appearance="elevated"
       value={value}
       onChange={(v) => onChange(v as ResourceCategoryTab)}
       options={RESOURCE_TABS}

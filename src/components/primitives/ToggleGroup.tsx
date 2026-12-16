@@ -5,15 +5,11 @@ import { Icon } from "@components/primitives/Icons";
 import { variantStyles } from "./buttonStyles";
 import { More } from "@Icons";
 
-const openMenuClass = "flex items-center gap-0.5 rounded-full bg-surface-2";
 const PILL_PADDING = 8; // p-1 = 4px each side
 const GAP = 2;          // gap-0.5 = 2px
 const MORE_W = 36;      // more button width (w-8 = 32px + 2px gap + a bit of buffer)
 
-type SegmentedToggleProps = Extract<ToggleGroupProps, { variant: "toggle" }>;
-
 function SegmentedToggleGroup({
-  appearance = "default",
   options,
   value,
   onChange,
@@ -21,7 +17,7 @@ function SegmentedToggleGroup({
   iconOnly = false,
   stretch = false,
   maxVisibleOptions,
-}: SegmentedToggleProps) {
+}: ToggleGroupProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -106,12 +102,7 @@ function SegmentedToggleGroup({
     setMoreOpen((v) => !v);
   }
 
-  const containerClass =
-    appearance === "elevated"
-      ? `h-10 flex items-stretch p-0.5 gap-0.5 rounded-full ${variantStyles.primary}`
-      : appearance === "flat"
-        ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-surface-1"
-        : `h-9 flex items-stretch p-1 gap-0.5 rounded-full ${variantStyles.primary}`;
+  const containerClass = `h-10 flex items-stretch p-0.5 gap-0.5 rounded-full ${variantStyles.primary}`;
 
   return (
     <>
@@ -197,8 +188,5 @@ function SegmentedToggleGroup({
 }
 
 export function ToggleGroup(props: ToggleGroupProps) {
-  if (props.variant === "openMenu") {
-    return <div className={openMenuClass}>{props.children}</div>;
-  }
   return <SegmentedToggleGroup {...props} />;
 }

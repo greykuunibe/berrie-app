@@ -155,7 +155,6 @@ export function BibleLibrary() {
           <>
             <div className="min-w-0 max-w-full overflow-hidden">
               <ToggleGroup
-                variant="toggle"
                 maxVisibleOptions={2}
                 value={activeCategory ?? "all"}
                 onChange={(value) =>

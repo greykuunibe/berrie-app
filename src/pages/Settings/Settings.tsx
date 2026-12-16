@@ -1092,7 +1092,6 @@ function DownloadsSection() {
         </div>
 
         <ToggleGroup
-          variant="toggle"
           value={tab}
           onChange={(v) => setTab(v as "translations" | "commentaries")}
           options={[

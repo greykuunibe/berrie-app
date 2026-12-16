@@ -68,65 +68,7 @@ function ColorSwatches({
   );
 }
 
-// ── 1. BibleSelectToolbar (Figma: TextSelectionToolbar / BibleSelect) ────────
-
-export interface BibleSelectToolbarProps {
-  activeColor?: HighlightColor | null;
-  onHighlight?: (color: HighlightColor | null) => void;
-  onCopy?: () => void;
-  onShare?: () => void;
-  onAddNote?: () => void;
-}
-
-export function BibleSelectToolbar({
-  activeColor,
-  onHighlight,
-  onCopy,
-  onShare,
-  onAddNote,
-}: BibleSelectToolbarProps) {
-  return (
-    <div className="inline-flex items-center h-10 px-1.5 gap-1 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow">
-      <ColorSwatches activeColor={activeColor} onSelect={onHighlight} />
-      <div className="w-px h-5 bg-border-gray-1 mx-0.5" />
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={Copy}
-        iconButton
-        iconSize={15}
-        iconColor="muted"
-        aria-label="Copy selection"
-        onClick={onCopy}
-        className="h-8! w-8!"
-      />
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={Share}
-        iconButton
-        iconSize={15}
-        iconColor="muted"
-        aria-label="Share selection"
-        onClick={onShare}
-        className="h-8! w-8!"
-      />
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={AddNote}
-        iconSize={14}
-        iconColor="muted"
-        onClick={onAddNote}
-        className="h-8! px-3! text-xs!"
-      >
-        Add Note
-      </Button>
-    </div>
-  );
-}
-
-// ── 2. NoteSelectToolbar (Figma: TextSelectionToolbar / NoteSelect) ──────────
+// ── NoteSelectToolbar (Figma: TextSelectionToolbar / NoteSelect) ──────────
 
 export interface NoteToolbarSwatch {
   id: string;
@@ -264,62 +206,7 @@ export function NoteSelectToolbar({
   );
 }
 
-// ── 3. NoteInputToolbar (Figma: TextSelectionToolbar / InputBox) ─────────────
-
-export interface NoteInputToolbarProps {
-  value?: string;
-  placeholder?: string;
-  onChange?: (value: string) => void;
-  onSubmit?: (value: string) => void;
-}
-
-export function NoteInputToolbar({
-  value: controlledValue,
-  placeholder = "Start typing...",
-  onChange,
-  onSubmit,
-}: NoteInputToolbarProps) {
-  const [internal, setInternal] = useState("");
-  const val = controlledValue !== undefined ? controlledValue : internal;
-
-  function handleChange(next: string) {
-    if (controlledValue === undefined) setInternal(next);
-    onChange?.(next);
-  }
-
-  function handleSend() {
-    if (!val.trim()) return;
-    onSubmit?.(val.trim());
-    if (controlledValue === undefined) setInternal("");
-  }
-
-  return (
-    <div className="flex items-center justify-between w-75 max-w-full h-10 pl-3.5 pr-1 gap-2 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow">
-      <input
-        type="text"
-        value={val}
-        onChange={(e) => handleChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") handleSend();
-        }}
-        placeholder={placeholder}
-        className="flex-1 min-w-0 bg-transparent text-sm text-text-primary placeholder:text-text-muted outline-none"
-      />
-      <Button
-        variant="brand"
-        size="sm"
-        icon={Upload}
-        iconButton
-        iconSize={15}
-        aria-label="Send note"
-        onClick={handleSend}
-        className="h-8.5! w-8.5! shrink-0"
-      />
-    </div>
-  );
-}
-
-// ── 4. SendNoteToolbar (Figma: TextSelectionToolbar / Send Note) ─────────────
+// ── SendNoteToolbar (Figma: TextSelectionToolbar / Send Note) ─────────────
 
 export interface SendNoteDestination {
   id: string;

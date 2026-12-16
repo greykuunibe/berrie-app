@@ -22,7 +22,6 @@ export function AppPageHeader({
   const viewToggle = (
     <div className="shrink-0">
       <ToggleGroup
-        variant="toggle"
         ariaLabel={`${title} view`}
         iconOnly
         value={view}

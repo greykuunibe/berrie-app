@@ -133,7 +133,6 @@ export function NoteInspector({
       {/* Top tab toggle (reuses shared ToggleGroup) */}
       <div className="w-full">
         <ToggleGroup
-          variant="toggle"
           stretch
           value={tab}
           onChange={(v) => setTab(v as RightTab)}
@@ -651,7 +650,6 @@ function ReferencesTabContent({
           <CVSelector
             title="Verses"
             variant="md"
-            plain
             className="bg-transparent! p-0!"
             items={verseNumbers}
             selected={verseNum}

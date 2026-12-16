@@ -1105,7 +1105,6 @@ export function ResourcesPanelActions() {
   return (
     <div className="flex items-center justify-between w-full gap-2">
       <ToggleGroup
-        variant="toggle"
         value={activeTab ?? "commentary"}
         onChange={(v) => { setActiveTab(v as ResourceTab); setMenuOpen(false); }}
         options={TABS.map((t) => ({ label: t.label, value: t.value }))}
