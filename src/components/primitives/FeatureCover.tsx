@@ -15,11 +15,11 @@ const FEATURE_SIZE = {
 type FeatureCoverSize = keyof typeof FEATURE_SIZE;
 
 const COVER_TEXT = {
-  lg: { title: 28, label: 12 },
-  md: { title: 24, label: 8 },
-  sm: { title: 16, label: 4 },
-  xs: { title: 12, label: 4 },
-  xxs: { title: 10, label: 3 },
+  lg: { title: 36, label: 12 },
+  md: { title: 30, label: 8 },
+  sm: { title: 20, label: 4 },
+  xs: { title: 14, label: 4 },
+  xxs: { title: 11, label: 3 },
 } as const;
 
 const NOTE = {
@@ -63,7 +63,7 @@ const COVER_PATH = [
 ].join(" ");
 
 interface BibleCoverArtworkProps {
-  preview: string;
+  preview?: string;
   surfaceColor: string;
   accentColor: string;
 }
@@ -78,11 +78,11 @@ function BibleCoverArtwork({
       {/* Paper layers sit behind the cover and peek out on the right. */}
       <div
         aria-hidden="true"
-        className="absolute top-[2.5%] bottom-[2.5%] left-[5%] right-[4%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_5px_12px_rgba(0,0,0,0.10)]"
+        className="absolute top-[2.5%] bottom-[2.5%] left-[5%] right-[4%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_5px_12px_rgba(0,0,0,0.10)] transition-transform duration-300 ease-out motion-reduce:transition-none group-hover:translate-x-[1%]"
       />
       <div
         aria-hidden="true"
-        className="absolute top-[1.5%] bottom-[1.5%] left-[2.5%] right-[6%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_3px_8px_rgba(0,0,0,0.07)]"
+        className="absolute top-[1.5%] bottom-[1.5%] left-[2.5%] right-[6%] rounded-l-[22px] rounded-r-lg border border-border-gray-1 bg-surface-1 shadow-[0_3px_8px_rgba(0,0,0,0.07)] transition-transform duration-300 ease-out motion-reduce:transition-none group-hover:translate-x-[2%]"
       />
 
       {/* Tab and page text show through the curled edge. */}
@@ -91,12 +91,14 @@ function BibleCoverArtwork({
         className="absolute right-[3%] top-[59%] h-[31%] w-[3%] rounded-r-full"
         style={{ backgroundColor: accentColor }}
       />
-      <div
-        aria-hidden="true"
-        className="absolute right-[10%] top-[43%] h-[24%] w-[8%] overflow-hidden text-[4px] leading-[1.25] text-text-muted"
-      >
-        {preview}
-      </div>
+      {preview && (
+        <div
+          aria-hidden="true"
+          className="absolute right-[10%] top-[43%] h-[24%] w-[8%] overflow-hidden text-[4px] leading-tight text-text-muted"
+        >
+          {preview}
+        </div>
+      )}
 
       <svg
         aria-hidden="true"
@@ -171,12 +173,11 @@ export function FeatureCover({
     const displayTitle =
       abbreviation && title.length > TITLE_MAX_LEN[coverSize] ? abbreviation : title;
     const coverLabel = label ?? subtitle ?? (title ? "Bible" : undefined);
-    const coverPreview = preview || "Bible · scripture";
     const bookCoverColor =
       surfaceColor ?? (bookOrder ? getBibleBookCoverColor(bookOrder) : "#C5D0D3");
     const cardClassName = [
       "group relative block shrink-0 overflow-visible text-left",
-      onClick && "cursor-pointer transition-transform duration-150 hover:-translate-y-0.5",
+      onClick && "cursor-pointer",
       className,
     ]
       .filter(Boolean)
@@ -191,7 +192,7 @@ export function FeatureCover({
         aria-label={onClick ? `${coverLabel}: ${displayTitle}` : undefined}
       >
         <BibleCoverArtwork
-          preview={coverPreview}
+          preview={preview}
           surfaceColor={bookCoverColor}
           accentColor={accentColor}
         />
@@ -221,7 +222,7 @@ export function FeatureCover({
               fontFamily: "var(--font-alter-bridge)",
               fontSize: textSize.title,
               fontWeight: 400,
-              lineHeight: `${textSize.title + 4}px`,
+              lineHeight: `${textSize.title + 5}px`,
             }}
           >
             {displayTitle}
@@ -235,7 +236,7 @@ export function FeatureCover({
 
   const n = { ...dimensions, ...NOTE[coverSize] };
   const noteClassName = [
-    onClick && "transition-transform duration-150 hover:-translate-y-0.5",
+    onClick && "transition-transform duration-300 ease-out motion-reduce:transition-none hover:-translate-y-0.5",
     className,
   ]
     .filter(Boolean)

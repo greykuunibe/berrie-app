@@ -179,7 +179,7 @@ export function PageBlock({
           className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-[7px] hover:bg-surface-2 transition-colors cursor-pointer"
         >
           <FeatureCover type="note" size="xs" title="" />
-          <span className="text-sm font-medium leading-[18px] text-text-primary underline underline-offset-2">
+          <span className="text-sm font-medium leading-4.5 text-text-primary underline underline-offset-2">
             {title}
           </span>
         </button>
@@ -243,7 +243,7 @@ export function FileBlock({
             e.stopPropagation();
             onPickFile?.();
           }}
-          className="w-[400px] max-w-full h-[50px] bg-surface-0 border border-dashed border-border-gray-2 rounded-lg px-3 flex items-center gap-2.5 text-sm text-text-muted hover:text-text-primary hover:border-border-brand transition-colors cursor-pointer"
+          className="w-100 max-w-full h-12.5 bg-surface-0 border border-dashed border-border-gray-2 rounded-lg px-3 flex items-center gap-2.5 text-sm text-text-muted hover:text-text-primary hover:border-border-brand transition-colors cursor-pointer"
         >
           <Icon icon={Attachment} size={16} color="muted" />
           <span>Click to attach a file</span>
@@ -254,15 +254,15 @@ export function FileBlock({
 
   return (
     <div className={["py-1.5 px-1", className].filter(Boolean).join(" ")}>
-      <div className="group/file w-[400px] max-w-full h-[50px] bg-surface-0 border border-border-gray-0 rounded-lg p-1 flex items-center gap-2.5">
-        <div className="w-[42px] h-[42px] shrink-0 bg-surface-1 border border-border-gray-1 element-box-shadow rounded flex items-center justify-center">
+      <div className="group/file w-100 max-w-full h-12.5 bg-surface-0 border border-border-gray-0 rounded-lg p-1 flex items-center gap-2.5">
+        <div className="w-10.5 h-10.5 shrink-0 bg-surface-1 border border-border-gray-1 element-box-shadow rounded flex items-center justify-center">
           <span className="text-[11px] font-medium uppercase tracking-tight text-text-muted">
             {fileType}
           </span>
         </div>
 
         <div className="flex flex-col justify-center min-w-0 flex-1">
-          <span className="text-sm font-normal leading-[18px] text-text-primary truncate">
+          <span className="text-sm font-normal leading-4.5 text-text-primary truncate">
             {fileName}
           </span>
           <span className="text-xs font-normal leading-4 text-text-muted">
@@ -382,7 +382,7 @@ export function TableBlock({
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
-                      className="h-[35px] border-b border-r border-border-gray-1 last:border-r-0 p-0"
+                      className="h-8.75 border-b border-r border-border-gray-1 last:border-r-0 p-0"
                     >
                       <input
                         type="text"

@@ -209,7 +209,7 @@ export function NoteInspector({
 
           {/* Interactive 6x4 Table Dimension Picker (matches Figma Note - Open.png) */}
           <div className="w-full flex flex-col items-start gap-2">
-            <span className="text-sm font-normal leading-[18px] text-text-primary px-0.5">
+            <span className="text-sm font-normal leading-4.5 text-text-primary px-0.5">
               {hoverTable
                 ? `Insert ${hoverTable.r} × ${hoverTable.c} table`
                 : "Insert a table with highlighted rows and cols"}
@@ -652,7 +652,7 @@ function ReferencesTabContent({
             title="Verses"
             variant="md"
             plain
-            className="!bg-transparent !p-0"
+            className="bg-transparent! p-0!"
             items={verseNumbers}
             selected={verseNum}
             pageSize={24}

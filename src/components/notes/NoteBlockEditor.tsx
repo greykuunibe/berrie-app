@@ -2020,12 +2020,12 @@ export const NoteBlockEditor = forwardRef<
                 <div className="flex items-start gap-2">
                   {/* List prefix markers */}
                   {block.type === "bullet" && (
-                    <span className="select-none pl-2 pt-1.5 text-sm leading-[18px] text-text-primary shrink-0">
+                    <span className="select-none pl-2 pt-1.5 text-sm leading-4.5 text-text-primary shrink-0">
                       &bull;
                     </span>
                   )}
                   {block.type === "numbered" && (
-                    <span className="select-none pl-2 pt-1 text-sm leading-[18px] text-text-primary tabular-nums shrink-0 min-w-5">
+                    <span className="select-none pl-2 pt-1 text-sm leading-4.5 text-text-primary tabular-nums shrink-0 min-w-5">
                       {numberedIndices.get(block.id) ?? 1}.
                     </span>
                   )}
@@ -2038,7 +2038,7 @@ export const NoteBlockEditor = forwardRef<
                           content: { ...c, checked: !c.checked },
                         });
                       }}
-                      className={`mt-1.5 ml-1 w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                      className={`mt-1.5 ml-1 w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                         c.checked
                           ? "brand-gradient border-border-brand text-text-inverted"
                           : "bg-surface-1 border-border-gray-2 hover:border-border-brand"
@@ -2110,7 +2110,7 @@ export const NoteBlockEditor = forwardRef<
                         handleEditableInput(block, e.currentTarget)
                       }
                       onKeyDown={(e) => void handleTextKeyDown(e, block, idx)}
-                      className={`w-full whitespace-pre-wrap break-words bg-transparent outline-none overflow-hidden ${getTextAreaTypography(
+                      className={`w-full whitespace-pre-wrap wrap-break-word bg-transparent outline-none overflow-hidden ${getTextAreaTypography(
                         block.type,
                       )} ${inlineClasses} ${
                         block.type === "todo" && c.checked
@@ -2188,7 +2188,7 @@ export const NoteBlockEditor = forwardRef<
               onSelect={(_type, _idx, cmd) => {
                 void applySlashCommand(slashMenu.blockId, cmd);
               }}
-              className="max-h-[300px] overflow-y-auto"
+              className="max-h-75 overflow-y-auto"
             />
           </div>,
           document.body,
@@ -2318,7 +2318,7 @@ function ToggleBlockView({
             onUpdate({ body: e.target.value });
           }}
           placeholder="Write collapsible details..."
-          className="ml-6 bg-transparent outline-none resize-none text-sm leading-[18px] text-text-primary placeholder:text-text-muted/50"
+          className="ml-6 bg-transparent outline-none resize-none text-sm leading-4.5 text-text-primary placeholder:text-text-muted/50"
         />
       )}
     </div>

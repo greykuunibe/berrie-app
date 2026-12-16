@@ -289,7 +289,7 @@ export function NoteEditor({
                 }}
                 placeholder="Untitled"
                 style={{ fontFamily }}
-                className="w-full bg-transparent outline-none text-[32px] font-semibold leading-[42px] tracking-tight text-text-primary placeholder:text-text-muted/40"
+                className="w-full bg-transparent outline-none text-[32px] font-semibold leading-10.5 tracking-tight text-text-primary placeholder:text-text-muted/40"
               />
             </div>
 
