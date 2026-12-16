@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, FeatureCover } from "@components/primitives";
+import { FeatureCover } from "@components/primitives";
+import { AppPageHeader } from "@components/shell";
 import { BibleFeatureContextMenu } from "@components/bible/BibleFeatureContextMenu";
 import { NoteFeatureContextMenu } from "@components/notes/NoteFeatureContextMenu";
 import { NoteRenameDialog } from "@components/notes/NoteRenameDialog";
-import { Grid, UnorderedList } from "@Icons";
 import { useBibleBootstrap } from "@/hooks/useBible";
 import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useBibleStore } from "@/stores/bible.store";
@@ -122,42 +122,10 @@ export function AllPage() {
   return (
     <div className="w-full">
       <div className="mx-auto">
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="text-[28px] font-medium leading-9 tracking-tight text-text-primary">
-            Recently Opened
-          </h1>
-          <div
-            role="group"
-            aria-label="Recently opened view"
-            className="flex items-center gap-0.5 rounded-full bg-surface-2 p-1"
-          >
-            <Button
-              variant={view === "grid" ? "primary" : "ghost"}
-              size="sm"
-              icon={Grid}
-              iconButton
-              iconSize={16}
-              iconColor={view === "grid" ? "primary" : "muted"}
-              aria-label="Grid view"
-              aria-pressed={view === "grid"}
-              onClick={() => setView("grid")}
-            />
-            <Button
-              variant={view === "list" ? "primary" : "ghost"}
-              size="sm"
-              icon={UnorderedList}
-              iconButton
-              iconSize={16}
-              iconColor={view === "list" ? "primary" : "muted"}
-              aria-label="List view"
-              aria-pressed={view === "list"}
-              onClick={() => setView("list")}
-            />
-          </div>
-        </div>
+        <AppPageHeader title="Recently Opened" view={view} onViewChange={setView} />
         {recentItems.length > 0 ? (
           view === "grid" ? (
-            <div className="mt-6 grid w-full max-w-[1346px] grid-cols-[repeat(auto-fill,250px)] gap-6 pb-20">
+            <div className="grid w-full max-w-[1346px] grid-cols-[repeat(auto-fill,250px)] gap-6 pb-20">
               {recentItems.map((item) => {
                 if (item.type === "book") {
                   const book = books.find((candidate) => String(candidate.id) === item.id);
@@ -210,7 +178,7 @@ export function AllPage() {
               })}
             </div>
           ) : (
-            <div className="mt-6 overflow-x-auto pb-20">
+            <div className="overflow-x-auto pb-20">
               <div className="min-w-[690px]">
                 <div className="grid grid-cols-[minmax(240px,1fr)_repeat(3,150px)] gap-4 border-b border-border-gray-1 px-3 pb-2 text-xs font-medium text-text-muted">
                   <span>Name</span>
@@ -288,7 +256,7 @@ export function AllPage() {
             </div>
           )
         ) : (
-          <p className="mt-6 text-sm text-text-muted">
+          <p className="text-sm text-text-muted">
             Books and notes you open will appear here.
           </p>
         )}

@@ -14,6 +14,8 @@ import { Button } from "@components/primitives";
 import { SearchBar } from "./SearchBar";
 import { ArrowLeft, PanelLeft, PanelRight } from "lucide-react";
 import { useTabsStore } from "@/stores/tabs.store";
+import { useUIStore } from "@/stores/ui.store";
+import { useSettingsStore } from "@/stores/settings.store";
 import { BibleLibrary } from "@/pages/BibleLibrary";
 import { AllPage } from "@/pages/AllPage";
 import { Notes } from "@/pages/Notes";
@@ -50,6 +52,10 @@ function TabContentRenderer({ tab }: { tab: Tab }) {
 export function AppLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const outlet = useOutlet();
+  const theme = useUIStore((s) => s.theme);
+  const highContrast = useSettingsStore((s) => s.highContrast);
+  const startupBehavior = useSettingsStore((s) => s.startupBehavior);
+  const defaultPage = useSettingsStore((s) => s.defaultPage);
   const tabs = useTabsStore((s) => s.tabs);
   const activeTabId = useTabsStore((s) => s.activeTabId);
   const activateTab = useTabsStore((s) => s.activateTab);
@@ -62,9 +68,41 @@ export function AppLayout() {
   const noteMetaById = useNotesStore((s) => s.metaByNote);
   const selectNote = useNotesStore((s) => s.selectNote);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyAppearance = () => {
+      const isDark = theme === "dark" || (theme === "system" && systemTheme.matches);
+      root.dataset.theme = isDark ? "dark" : "light";
+      root.dataset.highContrast = String(highContrast);
+    };
+
+    applyAppearance();
+    if (theme !== "system") return;
+
+    systemTheme.addEventListener("change", applyAppearance);
+    return () => systemTheme.removeEventListener("change", applyAppearance);
+  }, [highContrast, theme]);
+
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const isReader = !outlet && activeTab?.type === "reader";
   const previousNonReaderTabId = useRef<string | null>(null);
+  const startupSettingsApplied = useRef(false);
+
+  useEffect(() => {
+    if (startupSettingsApplied.current) return;
+    startupSettingsApplied.current = true;
+    if (startupBehavior !== "default" || defaultPage === "last-visited") return;
+
+    if (defaultPage === "recents") {
+      openTab({ type: "home", label: "Home", params: {} });
+    } else if (defaultPage === "notes") {
+      openTab({ type: "notes-list", label: "Notes", params: {} });
+    } else {
+      openTab({ type: "bible-library", label: "Bible", params: {} });
+    }
+  }, [defaultPage, openTab, startupBehavior]);
+
   useEffect(() => {
     if (!isReader && activeTab) previousNonReaderTabId.current = activeTab.id;
   }, [activeTab?.id, isReader]);

@@ -3,7 +3,18 @@ import { persist } from "zustand/middleware";
 import type { BookCategory, Testament } from "@/types";
 
 type NavSection = "bible" | "notes" | "resources" | "search" | "settings";
-export type SettingsDialogSection = "profile" | "storage" | "downloads" | "support";
+export type SettingsDialogSection =
+  | "profile"
+  | "password"
+  | "support"
+  | "appearance"
+  | "input-options"
+  | "desktop-app"
+  | "notifications"
+  | "storage"
+  | "downloads"
+  | "about"
+  | "logout";
 
 interface UIStore {
   activeSection: NavSection;
@@ -74,6 +85,7 @@ export const useUIStore = create<UIStore>()(
     {
       name: "berrie-ui-prefs-v1",
       partialize: (state) => ({
+        theme: state.theme,
         favoriteBookIds: state.favoriteBookIds,
         bookCoverColors: state.bookCoverColors,
       }),

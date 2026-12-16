@@ -5,3 +5,5 @@ export { AppLayout } from "./AppLayout";
 export { TopBar } from "./TopBar";
 export { ProfilePill, ProfileIconButton } from "./ProfilePill";
 export { NoteHeaderActions } from "./NoteHeaderBar";
+export { AppPageHeader } from "./AppPageHeader";
+export type { AppPageView } from "./AppPageHeader";

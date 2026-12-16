@@ -1,8 +1,8 @@
-import { useCallback, useId, useRef, useState, useLayoutEffect, useEffect } from "react";
+import { useCallback, useRef, useState, useLayoutEffect, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
 import type { ToggleGroupProps, ToggleOption } from "./ToggleGroup.type";
 import { Icon } from "@components/primitives/Icons";
+import { variantStyles } from "./buttonStyles";
 import { More } from "@Icons";
 
 const openMenuClass = "flex items-center gap-0.5 rounded-full bg-surface-2";
@@ -17,10 +17,11 @@ function SegmentedToggleGroup({
   options,
   value,
   onChange,
+  ariaLabel,
   iconOnly = false,
   stretch = false,
+  maxVisibleOptions,
 }: SegmentedToggleProps) {
-  const uid = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -32,6 +33,13 @@ function SegmentedToggleGroup({
   // Recalculate how many tabs fit given the available pixel width
   const recalculate = useCallback(
     (available: number) => {
+      if (maxVisibleOptions != null) {
+        setVisibleCount(
+          Math.min(options.length, Math.max(1, Math.floor(maxVisibleOptions))),
+        );
+        return;
+      }
+
       const cache = widthCache.current;
       if (!cache.length) return;
 
@@ -51,7 +59,7 @@ function SegmentedToggleGroup({
       }
       setVisibleCount(Math.max(1, count));
     },
-    [options.length],
+    [maxVisibleOptions, options.length],
   );
 
   // Measure button widths synchronously (before paint) so the initial render is correct
@@ -100,19 +108,19 @@ function SegmentedToggleGroup({
 
   const containerClass =
     appearance === "elevated"
-      ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-surface-1 border border-border-gray-1 element-box-shadow"
+      ? `h-10 flex items-stretch p-0.5 gap-0.5 rounded-full ${variantStyles.primary}`
       : appearance === "flat"
-        ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-transparent"
-        : "h-9 flex items-stretch p-1 gap-0.5 rounded-full bg-surface-2";
-
-  const activePillClass =
-    appearance === "default"
-      ? "absolute inset-0 element-box-shadow rounded-full bg-surface-1"
-      : "absolute inset-0 rounded-full bg-surface-2";
+        ? "h-10 flex items-stretch p-0.5 gap-0.5 rounded-full bg-surface-1"
+        : `h-9 flex items-stretch p-1 gap-0.5 rounded-full ${variantStyles.primary}`;
 
   return (
     <>
-      <div ref={containerRef} className={`${containerClass}${stretch ? " w-full" : ""}`}>
+      <div
+        ref={containerRef}
+        role="group"
+        aria-label={ariaLabel}
+        className={`${containerClass}${stretch ? " w-full" : ""}`}
+      >
         {options.map((opt: ToggleOption, i) => {
           const active = opt.value === value;
           const hidden = i >= visibleCount;
@@ -122,18 +130,15 @@ function SegmentedToggleGroup({
               ref={(el) => { if (el) btnRefs.current.set(opt.value, el); }}
               type="button"
               onClick={() => onChange(opt.value)}
+              aria-label={iconOnly ? opt.label : undefined}
               aria-hidden={hidden || undefined}
+              aria-pressed={active}
               tabIndex={hidden ? -1 : undefined}
-              className={`relative flex items-center justify-center gap-1.5 h-full px-3 rounded-full cursor-pointer select-none ${hidden ? " hidden" : ""}${stretch ? " flex-1" : ""}`}
+              className={`relative flex items-center justify-center gap-1.5 h-full px-3 rounded-full cursor-pointer select-none transition-colors ${
+                active ? variantStyles.secondary : variantStyles.ghost
+              } ${hidden ? "hidden" : ""}${stretch ? " flex-1" : ""}`}
               style={{ minWidth: iconOnly ? "2.5rem" : undefined }}
             >
-              {active && !hidden && (
-                <motion.span
-                  layoutId={`${uid}-active-bg`}
-                  className={activePillClass}
-                  transition={{ type: "spring", duration: 0.3, bounce: 0.15 }}
-                />
-              )}
               <span className={`relative z-10 flex items-center gap-1.5 text-sm font-medium leading-none whitespace-nowrap ${active ? "text-text-primary" : "text-text-muted"}`}>
                 {opt.icon && !iconOnly && <Icon icon={opt.icon} size={14} color={active ? "primary" : "muted"} />}
                 {iconOnly && opt.icon && <Icon icon={opt.icon} size={16} color={active ? "primary" : "muted"} />}
@@ -149,15 +154,10 @@ function SegmentedToggleGroup({
             data-more-btn=""
             type="button"
             onClick={handleMoreClick}
-            className="relative flex items-center justify-center h-full w-8 rounded-full cursor-pointer select-none"
+            className={`relative flex items-center justify-center h-full w-8 rounded-full cursor-pointer select-none transition-colors ${
+              activeInOverflow ? variantStyles.secondary : variantStyles.ghost
+            }`}
           >
-            {activeInOverflow && (
-              <motion.span
-                layoutId={`${uid}-active-bg`}
-                className="absolute inset-0 rounded-full bg-surface-3"
-                transition={{ type: "spring", duration: 0.3, bounce: 0.15 }}
-              />
-            )}
             <span className="relative z-10">
               <Icon icon={More} size={16} color={activeInOverflow ? "brand" : "primary"} />
             </span>

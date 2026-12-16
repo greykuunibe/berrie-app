@@ -10,13 +10,15 @@ export interface ToggleOption {
 export type ToggleGroupProps =
   | {
       variant: "toggle";
-      /** `default` = subtle pill track, `flat` = transparent track (Figma Flat), `elevated` = bordered surface-1 track (Figma Elevated) */
+      /** The group surface is primary; the selected tab is secondary and the rest are ghost. */
       appearance?: "default" | "flat" | "elevated";
       options: ToggleOption[];
       value: string;
       onChange: (value: string) => void;
+      ariaLabel?: string;
       iconOnly?: boolean;
       stretch?: boolean;
+      maxVisibleOptions?: number;
     }
   | {
       variant: "openMenu";

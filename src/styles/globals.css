@@ -49,6 +49,43 @@
   --font-alter-bridge: "Alter Bridge", serif;
 }
 
+:root[data-theme="dark"] {
+  --color-surface-0: #141413;
+  --color-surface-1: #1e1e1c;
+  --color-surface-2: #292927;
+  --color-surface-3: #363633;
+  --color-text-primary: #f4f4f1;
+  --color-text-muted: #b8b8b2;
+  --color-text-inverted: #ffffff;
+  --color-text-brand: #82b7ff;
+  --color-border-gray-0: #292927;
+  --color-border-gray-1: #3e3e3a;
+  --color-border-gray-2: #555550;
+  --color-border-brand: #72aaff;
+  --color-danger: #ff737e;
+  --color-danger-surface: #3a2022;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-highlight-search-bg: #51471c;
+  --color-highlight-search-border: #cda52b;
+  --color-highlight-commentary: #38351c;
+  --color-selection-bg: #263d5a;
+}
+
+:root[data-theme="light"][data-high-contrast="true"] {
+  --color-text-muted: #41413e;
+  --color-border-gray-0: #cecdc8;
+  --color-border-gray-1: #a5a49f;
+  --color-border-gray-2: #777671;
+}
+
+:root[data-theme="dark"][data-high-contrast="true"] {
+  --color-text-muted: #e0e0dc;
+  --color-border-gray-0: #555550;
+  --color-border-gray-1: #81817b;
+  --color-border-gray-2: #a5a59e;
+}
+
 @layer base {
   * {
     margin: 0;

@@ -9,6 +9,7 @@ import {
   ToggleGroup,
 } from "@components/primitives";
 import { Bible } from "@Icons";
+import { AppPageHeader, type AppPageView } from "@components/shell";
 import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useBibleBootstrap } from "@/hooks/useBible";
 import { useBibleStore } from "@/stores/bible.store";
@@ -66,6 +67,7 @@ export function BibleLibrary() {
   const setActiveCategory = useUIStore((s) => s.setBibleLibraryCategory);
 
   const [testamentMenuOpen, setTestamentMenuOpen] = useState(false);
+  const [view, setView] = useState<AppPageView>("grid");
 
   const categories = testament === "OT" ? OT_CATEGORIES : NT_CATEGORIES;
 
@@ -140,53 +142,58 @@ export function BibleLibrary() {
 
   return (
     <div className="relative w-full">
-      {/* Title row */}
-      <h2 className="text-2xl font-medium text-text-primary leading-none">
-        Books
-      </h2>
-
-      {/* Category tabs + testament selector */}
-      <div className="z-10 flex items-center justify-between gap-4 py-6">
-        <ToggleGroup
-          variant="toggle"
-          value={activeCategory ?? "all"}
-          onChange={(value) =>
-            setActiveCategory(value === "all" ? null : (value as BookCategory))
-          }
-          options={pillOptions}
-        />
-
-        <div className="relative shrink-0">
-          {testamentMenuOpen && (
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setTestamentMenuOpen(false)}
-            />
-          )}
-          <ButtonTrigger
-            open={testamentMenuOpen}
-            onClick={() => setTestamentMenuOpen((value) => !value)}
-          >
-            {currentTestamentLabel}
-          </ButtonTrigger>
-          {testamentMenuOpen && (
-            <div className="absolute right-0 top-[calc(100%+4px)] z-50">
-              <Menu>
-                {TESTAMENTS.map((item) => (
-                  <MenuItem
-                    key={item.value}
-                    label={item.label}
-                    selected={testament === item.value}
-                    onClick={() => handleTestamentChange(item.value)}
-                  />
-                ))}
-              </Menu>
+      <AppPageHeader
+        title="Books"
+        view={view}
+        onViewChange={setView}
+        viewAfterControls
+        controls={
+          <>
+            <div className="min-w-0 max-w-full overflow-hidden">
+              <ToggleGroup
+                variant="toggle"
+                maxVisibleOptions={2}
+                value={activeCategory ?? "all"}
+                onChange={(value) =>
+                  setActiveCategory(value === "all" ? null : (value as BookCategory))
+                }
+                options={pillOptions}
+              />
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Book grid */}
+            <div className="relative shrink-0">
+              {testamentMenuOpen && (
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setTestamentMenuOpen(false)}
+                />
+              )}
+              <ButtonTrigger
+                open={testamentMenuOpen}
+                onClick={() => setTestamentMenuOpen((value) => !value)}
+              >
+                {currentTestamentLabel}
+              </ButtonTrigger>
+              {testamentMenuOpen && (
+                <div className="absolute right-0 top-[calc(100%+4px)] z-50">
+                  <Menu>
+                    {TESTAMENTS.map((item) => (
+                      <MenuItem
+                        key={item.value}
+                        label={item.label}
+                        selected={testament === item.value}
+                        onClick={() => handleTestamentChange(item.value)}
+                      />
+                    ))}
+                  </Menu>
+                </div>
+              )}
+            </div>
+          </>
+        }
+      />
+
+      {/* Book grid or list */}
       <div className="pb-16">
         {booksError ? (
           <div className="flex items-center justify-center py-32">
@@ -200,7 +207,7 @@ export function BibleLibrary() {
               description="No books found for this category"
             />
           </div>
-        ) : (
+        ) : view === "grid" ? (
           <div className="grid w-full max-w-[1298px] grid-cols-[repeat(auto-fill,250px)] gap-3">
             {filtered.map((book) => (
               <FeatureCover
@@ -224,6 +231,58 @@ export function BibleLibrary() {
                 )}
               />
             ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <div className="min-w-[784px]">
+              <div className="grid grid-cols-[minmax(240px,1fr)_160px_220px_100px] gap-4 border-b border-border-gray-1 px-3 pb-2 text-xs font-medium text-text-muted">
+                <span>Name</span>
+                <span>Testament</span>
+                <span>Category</span>
+                <span>Chapters</span>
+              </div>
+              <ul className="flex flex-col">
+                {filtered.map((book) => (
+                  <li key={book.id}>
+                    <div className="grid grid-cols-[minmax(240px,1fr)_160px_220px_100px] items-center gap-4 border-b border-border-gray-1 px-3 py-2 transition-colors hover:bg-surface-2">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <FeatureCover
+                          type="bible"
+                          size="xxs"
+                          title={book.name}
+                          abbreviation={book.abbreviation}
+                          bookOrder={book.book_order}
+                          preview={chapterPreviews[book.id]}
+                          surfaceColor={bookCoverColors[book.id]}
+                          isFavorite={favoriteBookIds.includes(book.id)}
+                          onClick={() => handleOpenBook(book)}
+                          contextMenu={(close) => (
+                            <BibleFeatureContextMenu
+                              book={book}
+                              close={close}
+                              onOpenBook={() => handleOpenBook(book)}
+                              onCreateStudyNote={() => void handleCreateBookNote(book)}
+                            />
+                          )}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBook(book)}
+                          className="truncate text-left text-sm font-medium text-text-primary hover:underline focus-visible:outline-none focus-visible:underline"
+                        >
+                          {book.name}
+                        </button>
+                      </div>
+                      <span className="text-sm text-text-muted">
+                        {book.testament === "OT" ? "Old Testament" : "New Testament"}
+                      </span>
+                      <span className="text-sm text-text-muted">{book.category}</span>
+                      <span className="text-sm text-text-muted">{book.chapter_count}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         )}
       </div>

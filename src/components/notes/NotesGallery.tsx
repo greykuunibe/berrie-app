@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Button,
   EmptyState,
   FeatureCover,
 } from "@components/primitives";
+import { AppPageHeader, type AppPageView } from "@components/shell";
 import { Notes as NotesIcon } from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
 import { buildNotePreview, formatRelativeTime } from "@/lib/note-templates";
@@ -23,6 +23,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
   const blocksByNote = useNotesStore((s) => s.blocksByNote);
   const notePreviewsById = useNotesStore((s) => s.notePreviewsById);
   const loadNotePreviews = useNotesStore((s) => s.loadNotePreviews);
+  const [view, setView] = useState<AppPageView>("grid");
   const [renamingNote, setRenamingNote] = useState<Note | null>(null);
 
   const visibleNotes = useMemo(() => {
@@ -48,15 +49,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
     <div className="relative w-full">
       <div className="relative w-full">
         <div className="w-full">
-          {/* Header row — mirrors BibleLibrary (title left, brand CTA right) */}
-          <div className="flex items-center justify-between gap-4 pb-10">
-            <h1 className="text-[28px] font-medium text-text-primary leading-9 tracking-tight">
-              All Notes
-            </h1>
-            <Button variant="brand" size="md" onClick={onCreateNote}>
-              New Note
-            </Button>
-          </div>
+          <AppPageHeader title="All Notes" view={view} onViewChange={setView} />
 
           {/* Notes grid */}
           {visibleNotes.length === 0 ? (
@@ -68,7 +61,7 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                 action={{ label: "New Note", onClick: onCreateNote }}
               />
             </div>
-          ) : (
+          ) : view === "grid" ? (
             <div className="flex flex-wrap gap-6 pb-20">
               {visibleNotes.map((note) => {
                 const meta = metaByNote[note.id];
@@ -100,6 +93,65 @@ export function NotesGallery({ onOpenNote, onCreateNote }: NotesGalleryProps) {
                   </div>
                 );
               })}
+            </div>
+          ) : (
+            <div className="overflow-x-auto pb-20">
+              <div className="min-w-[640px]">
+                <div className="grid grid-cols-[minmax(240px,1fr)_180px_180px] gap-4 border-b border-border-gray-1 px-3 pb-2 text-xs font-medium text-text-muted">
+                  <span>Name</span>
+                  <span>Last Updated</span>
+                  <span>Created</span>
+                </div>
+                <ul className="flex flex-col">
+                  {visibleNotes.map((note) => {
+                    const meta = metaByNote[note.id];
+                    const noteBlocks = blocksByNote[note.id];
+                    const preview =
+                      (noteBlocks ? buildNotePreview(noteBlocks) : "") ||
+                      notePreviewsById[note.id] ||
+                      "";
+
+                    return (
+                      <li key={note.id}>
+                        <div className="grid grid-cols-[minmax(240px,1fr)_180px_180px] items-center gap-4 border-b border-border-gray-1 px-3 py-2 transition-colors hover:bg-surface-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <FeatureCover
+                              type="note"
+                              size="xxs"
+                              title={note.title || "Untitled"}
+                              preview={preview}
+                              subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
+                              surfaceColor={getNoteBackdropBg(meta?.backdrop)}
+                              isFavorite={Boolean(meta?.isStarred)}
+                              onClick={() => onOpenNote(note)}
+                              contextMenu={(close) => (
+                                <NoteFeatureContextMenu
+                                  note={note}
+                                  close={close}
+                                  onRename={() => setRenamingNote(note)}
+                                />
+                              )}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => onOpenNote(note)}
+                              className="truncate text-left text-sm font-medium text-text-primary hover:underline focus-visible:outline-none focus-visible:underline"
+                            >
+                              {note.title || "Untitled"}
+                            </button>
+                          </div>
+                          <span className="text-sm text-text-muted">
+                            {formatRelativeTime(note.updated_at)}
+                          </span>
+                          <span className="text-sm text-text-muted">
+                            {formatRelativeTime(note.created_at)}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             </div>
           )}
         </div>

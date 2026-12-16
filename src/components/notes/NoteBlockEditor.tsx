@@ -32,6 +32,7 @@ import {
   More,
 } from "@Icons";
 import { useNotesStore } from "@/stores/notes.store";
+import { useSettingsStore } from "@/stores/settings.store";
 import { useTabsStore } from "@/stores/tabs.store";
 import { useBibleStore } from "@/stores/bible.store";
 import { fetchBooks, fetchTranslations } from "@/lib/bible.service";
@@ -501,6 +502,8 @@ export const NoteBlockEditor = forwardRef<
   const updateBlock = useNotesStore((s) => s.updateBlock);
   const deleteBlock = useNotesStore((s) => s.deleteBlock);
   const moveBlock = useNotesStore((s) => s.moveBlock);
+  const enterToNewLine = useSettingsStore((s) => s.enterToNewLine);
+  const spellcheckerLanguage = useSettingsStore((s) => s.spellcheckerLanguage);
 
   const openTab = useTabsStore((s) => s.openTab);
   const books = useBibleStore((s) => s.books);
@@ -1451,6 +1454,11 @@ export const NoteBlockEditor = forwardRef<
       const el = e.currentTarget;
       const text = getEditableText(el);
 
+      // Let the browser add a line inside the current block when requested.
+      if (e.key === "Enter" && !e.shiftKey && block.type !== "code" && enterToNewLine) {
+        return;
+      }
+
       // Enter converts @reference into a VerseCard, or inserts next block
       if (e.key === "Enter" && !e.shiftKey && block.type !== "code") {
         e.preventDefault();
@@ -1552,6 +1560,7 @@ export const NoteBlockEditor = forwardRef<
       slashMenu,
       sortedBlocks,
       updateBlock,
+      enterToNewLine,
     ],
   );
 
@@ -2086,6 +2095,8 @@ export const NoteBlockEditor = forwardRef<
                         }
                       }}
                       contentEditable
+                      spellCheck
+                      lang={spellcheckerLanguage}
                       suppressContentEditableWarning
                       role="textbox"
                       aria-multiline="true"

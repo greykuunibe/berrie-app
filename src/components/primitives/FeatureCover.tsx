@@ -91,12 +91,25 @@ function BibleCoverArtwork({
         className="absolute right-[3%] top-[59%] h-[31%] w-[3%] rounded-r-full"
         style={{ backgroundColor: accentColor }}
       />
-      {preview && (
+      {preview ? (
         <div
           aria-hidden="true"
           className="absolute right-[10%] top-[43%] h-[24%] w-[8%] overflow-hidden text-[4px] leading-tight text-text-muted"
         >
           {preview}
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute right-[10%] top-[43%] flex h-[24%] w-[8%] animate-pulse flex-col justify-evenly overflow-hidden motion-reduce:animate-none"
+        >
+          {[100, 78, 92, 66, 96, 72, 86, 60].map((width) => (
+            <span
+              key={width}
+              className="h-px shrink-0 rounded-full bg-border-gray-1"
+              style={{ width: `${width}%` }}
+            />
+          ))}
         </div>
       )}
 
