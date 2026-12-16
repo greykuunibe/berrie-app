@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { FeatureCover } from "@components/primitives";
-import { AppPageHeader } from "@components/shell";
+import { FeatureCover, FeatureCoverGrid } from "@components/primitives";
+import { AppPageHeader, GalleryViewTransition } from "@components/shell";
 import { BibleFeatureContextMenu } from "@components/bible/BibleFeatureContextMenu";
 import { NoteFeatureContextMenu } from "@components/notes/NoteFeatureContextMenu";
 import { NoteRenameDialog } from "@components/notes/NoteRenameDialog";
@@ -43,7 +43,6 @@ export function AllPage() {
   const selectNote = useNotesStore((s) => s.selectNote);
   const createNote = useNotesStore((s) => s.createNote);
   const favoriteBookIds = useUIStore((s) => s.favoriteBookIds);
-  const bookCoverColors = useUIStore((s) => s.bookCoverColors);
   const openTab = useTabsStore((s) => s.openTab);
   const [renamingNote, setRenamingNote] = useState<Note | null>(null);
 
@@ -124,8 +123,9 @@ export function AllPage() {
       <div className="mx-auto">
         <AppPageHeader title="Recently Opened" view={view} onViewChange={setView} />
         {recentItems.length > 0 ? (
-          view === "grid" ? (
-            <div className="grid w-full max-w-[1346px] grid-cols-[repeat(auto-fill,250px)] gap-6 pb-20">
+          <GalleryViewTransition view={view}>
+            {view === "grid" ? (
+            <FeatureCoverGrid>
               {recentItems.map((item) => {
                 if (item.type === "book") {
                   const book = books.find((candidate) => String(candidate.id) === item.id);
@@ -134,11 +134,11 @@ export function AllPage() {
                       key={`book:${item.id}`}
                       type="bible"
                       size="md"
+                      fluid
                       title={book?.name ?? item.label}
                       abbreviation={book?.abbreviation}
                       bookOrder={book?.book_order ?? Number(item.id)}
                       preview={book ? chapterPreviews[book.id] : undefined}
-                      surfaceColor={book ? bookCoverColors[book.id] : undefined}
                       isFavorite={book ? favoriteBookIds.includes(book.id) : false}
                       onClick={() => handleOpenRecent(item)}
                       contextMenu={book ? (close) => (
@@ -160,6 +160,7 @@ export function AllPage() {
                     key={`note:${item.id}`}
                     type="note"
                     size="md"
+                    fluid
                     title={note.title.trim() || "Untitled"}
                     subtitle={`Updated ${formatRelativeTime(note.updated_at)}`}
                     preview={getPreview(note.id)}
@@ -176,7 +177,7 @@ export function AllPage() {
                   />
                 );
               })}
-            </div>
+            </FeatureCoverGrid>
           ) : (
             <div className="overflow-x-auto pb-20">
               <div className="min-w-[690px]">
@@ -217,7 +218,7 @@ export function AllPage() {
                               bookOrder={book?.book_order ?? (item.type === "book" ? Number(item.id) : undefined)}
                               subtitle={note ? `Updated ${formatRelativeTime(note.updated_at)}` : undefined}
                               preview={book ? chapterPreviews[book.id] : note ? getPreview(note.id) : undefined}
-                              surfaceColor={book ? bookCoverColors[book.id] : note ? getNoteBackdropBg(metaByNote[note.id]?.backdrop) : undefined}
+                              surfaceColor={note ? getNoteBackdropBg(metaByNote[note.id]?.backdrop) : undefined}
                               isFavorite={book ? favoriteBookIds.includes(book.id) : note ? Boolean(metaByNote[note.id]?.isStarred) : false}
                               contextMenu={book ? (close) => (
                                 <BibleFeatureContextMenu
@@ -254,7 +255,8 @@ export function AllPage() {
                 </ul>
               </div>
             </div>
-          )
+          )}
+          </GalleryViewTransition>
         ) : (
           <p className="text-sm text-text-muted">
             Books and notes you open will appear here.

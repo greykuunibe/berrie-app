@@ -29,7 +29,7 @@ interface UIStore {
   bibleLibraryTestament: Testament;
   bibleLibraryCategory: BookCategory | null;
   favoriteBookIds: number[];
-  bookCoverColors: Record<number, string>;
+  showDeletedNotes: boolean;
 
   setActiveSection: (section: NavSection) => void;
   openSettingsDialog: (section?: SettingsDialogSection) => void;
@@ -40,7 +40,7 @@ interface UIStore {
   setBibleLibraryTestament: (testament: Testament) => void;
   setBibleLibraryCategory: (category: BookCategory | null) => void;
   toggleFavoriteBook: (bookId: number) => void;
-  setBookCoverColor: (bookId: number, color: string | null) => void;
+  setShowDeletedNotes: (show: boolean) => void;
 }
 
 export const useUIStore = create<UIStore>()(
@@ -54,7 +54,7 @@ export const useUIStore = create<UIStore>()(
       bibleLibraryTestament: "OT",
       bibleLibraryCategory: "Law",
       favoriteBookIds: [],
-      bookCoverColors: {},
+      showDeletedNotes: false,
 
       setActiveSection: (section) => set({ activeSection: section }),
       openSettingsDialog: (section = "profile") =>
@@ -74,20 +74,13 @@ export const useUIStore = create<UIStore>()(
             ? state.favoriteBookIds.filter((id) => id !== bookId)
             : [...state.favoriteBookIds, bookId],
         })),
-      setBookCoverColor: (bookId, color) =>
-        set((state) => {
-          const next = { ...state.bookCoverColors };
-          if (!color) delete next[bookId];
-          else next[bookId] = color;
-          return { bookCoverColors: next };
-        }),
+      setShowDeletedNotes: (show) => set({ showDeletedNotes: show }),
     }),
     {
       name: "berrie-ui-prefs-v1",
       partialize: (state) => ({
         theme: state.theme,
         favoriteBookIds: state.favoriteBookIds,
-        bookCoverColors: state.bookCoverColors,
       }),
     },
   ),

@@ -4,12 +4,17 @@ import {
   ConnectionError,
   EmptyState,
   FeatureCover,
+  FeatureCoverGrid,
   Menu,
   MenuItem,
   ToggleGroup,
 } from "@components/primitives";
 import { Bible } from "@Icons";
-import { AppPageHeader, type AppPageView } from "@components/shell";
+import {
+  AppPageHeader,
+  GalleryViewTransition,
+  type AppPageView,
+} from "@components/shell";
 import { useBibleChapterPreviews } from "@/hooks/useBibleChapterPreviews";
 import { useBibleBootstrap } from "@/hooks/useBible";
 import { useBibleStore } from "@/stores/bible.store";
@@ -62,7 +67,6 @@ export function BibleLibrary() {
   const testament = useUIStore((s) => s.bibleLibraryTestament);
   const activeCategory = useUIStore((s) => s.bibleLibraryCategory);
   const favoriteBookIds = useUIStore((s) => s.favoriteBookIds);
-  const bookCoverColors = useUIStore((s) => s.bookCoverColors);
   const setTestament = useUIStore((s) => s.setBibleLibraryTestament);
   const setActiveCategory = useUIStore((s) => s.setBibleLibraryCategory);
 
@@ -207,32 +211,34 @@ export function BibleLibrary() {
               description="No books found for this category"
             />
           </div>
-        ) : view === "grid" ? (
-          <div className="grid w-full max-w-[1298px] grid-cols-[repeat(auto-fill,250px)] gap-3">
-            {filtered.map((book) => (
-              <FeatureCover
-                key={book.id}
-                type="bible"
-                size="md"
-                title={book.name}
-                abbreviation={book.abbreviation}
-                bookOrder={book.book_order}
-                preview={chapterPreviews[book.id]}
-                surfaceColor={bookCoverColors[book.id]}
-                isFavorite={favoriteBookIds.includes(book.id)}
-                onClick={() => handleOpenBook(book)}
-                contextMenu={(close) => (
-                  <BibleFeatureContextMenu
-                    book={book}
-                    close={close}
-                    onOpenBook={() => handleOpenBook(book)}
-                    onCreateStudyNote={() => void handleCreateBookNote(book)}
-                  />
-                )}
-              />
-            ))}
-          </div>
         ) : (
+          <GalleryViewTransition view={view}>
+            {view === "grid" ? (
+              <FeatureCoverGrid>
+                {filtered.map((book) => (
+                  <FeatureCover
+                    key={book.id}
+                    type="bible"
+                    size="md"
+                    fluid
+                    title={book.name}
+                    abbreviation={book.abbreviation}
+                    bookOrder={book.book_order}
+                    preview={chapterPreviews[book.id]}
+                    isFavorite={favoriteBookIds.includes(book.id)}
+                    onClick={() => handleOpenBook(book)}
+                    contextMenu={(close) => (
+                      <BibleFeatureContextMenu
+                        book={book}
+                        close={close}
+                        onOpenBook={() => handleOpenBook(book)}
+                        onCreateStudyNote={() => void handleCreateBookNote(book)}
+                      />
+                    )}
+                  />
+                ))}
+              </FeatureCoverGrid>
+            ) : (
           <div className="overflow-x-auto">
             <div className="min-w-[784px]">
               <div className="grid grid-cols-[minmax(240px,1fr)_160px_220px_100px] gap-4 border-b border-border-gray-1 px-3 pb-2 text-xs font-medium text-text-muted">
@@ -253,7 +259,6 @@ export function BibleLibrary() {
                           abbreviation={book.abbreviation}
                           bookOrder={book.book_order}
                           preview={chapterPreviews[book.id]}
-                          surfaceColor={bookCoverColors[book.id]}
                           isFavorite={favoriteBookIds.includes(book.id)}
                           onClick={() => handleOpenBook(book)}
                           contextMenu={(close) => (
@@ -284,6 +289,8 @@ export function BibleLibrary() {
               </ul>
             </div>
           </div>
+            )}
+          </GalleryViewTransition>
         )}
       </div>
     </div>

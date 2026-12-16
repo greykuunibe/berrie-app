@@ -26,6 +26,8 @@ import type { Tab } from "@/types/tabs";
 // ── Tab content renderer ──────────────────────────────────────────────────────
 
 function TabContentRenderer({ tab }: { tab: Tab }) {
+  const showDeletedNotes = useUIStore((s) => s.showDeletedNotes);
+
   switch (tab.type) {
     case "home":
       return <AllPage />;
@@ -41,7 +43,12 @@ function TabContentRenderer({ tab }: { tab: Tab }) {
       );
     case "notes-list":
     case "note":
-      return <Notes initialNoteId={tab.params.noteId} />;
+      return (
+        <Notes
+          initialNoteId={tab.params.noteId}
+          showDeleted={showDeletedNotes}
+        />
+      );
     default:
       return null;
   }
