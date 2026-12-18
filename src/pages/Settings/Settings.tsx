@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@components/primitives";
 import { XMark } from "@Icons";
-import { useUIStore, type SettingsDialogSection } from "@/stores/ui.store";
+import { useUIStore } from "@/stores/ui.store";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/toast";
 import { SettingsSidebar } from "./components";
@@ -15,7 +15,6 @@ import {
   DownloadsSection,
   InputOptionsSection,
   NotificationsSection,
-  PasswordSection,
   ProfileSection,
   StorageSection,
   SupportSection,
@@ -40,14 +39,6 @@ export function SettingsDialog() {
     toast.info("Signed out");
     closeSettingsDialog();
     navigate("/auth", { replace: true });
-  }
-
-  function handleSidebarSelect(nextSection: SettingsDialogSection) {
-    if (nextSection === "logout") {
-      void handleSignOut();
-      return;
-    }
-    openSettingsDialog(nextSection);
   }
 
   useEffect(() => {
@@ -104,7 +95,7 @@ export function SettingsDialog() {
               selectedSection={selectedSection}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              onSelectSection={handleSidebarSelect}
+              onSelectSection={openSettingsDialog}
             />
 
             {/* Section content */}
@@ -112,7 +103,6 @@ export function SettingsDialog() {
               {section === "profile" && (
                 <ProfileSection onSignOut={() => void handleSignOut()} />
               )}
-              {section === "password" && <PasswordSection />}
               {section === "appearance" && <AppearanceSection />}
               {section === "input-options" && <InputOptionsSection />}
               {section === "desktop-app" && <DesktopAppSection />}

@@ -1,5 +1,4 @@
 export { ProfileSection, type ProfileSectionProps } from "./ProfileSection";
-export { PasswordSection } from "./PasswordSection";
 export { AppearanceSection } from "./AppearanceSection";
 export { InputOptionsSection } from "./InputOptionsSection";
 export { DesktopAppSection } from "./DesktopAppSection";

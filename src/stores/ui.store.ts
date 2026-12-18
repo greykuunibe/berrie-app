@@ -5,7 +5,6 @@ import type { BookCategory, Testament } from "@/types";
 type NavSection = "bible" | "notes" | "resources" | "search" | "settings";
 export type SettingsDialogSection =
   | "profile"
-  | "password"
   | "support"
   | "appearance"
   | "input-options"
@@ -13,8 +12,7 @@ export type SettingsDialogSection =
   | "notifications"
   | "storage"
   | "downloads"
-  | "about"
-  | "logout";
+  | "about";
 
 interface UIStore {
   activeSection: NavSection;

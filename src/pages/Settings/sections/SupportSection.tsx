@@ -1,14 +1,12 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { Button } from "@components/primitives";
-import { Copy, Delete, Mail } from "@Icons";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { Copy, Mail } from "@Icons";
 import { useBibleStore } from "@/stores/bible.store";
 import { useResourcesStore } from "@/stores/resources.store";
 import { toast } from "@/lib/toast";
 import { APP_VERSION, SUPPORT_EMAIL } from "../constants";
 import {
   SettingsCard,
-  SettingsGroup,
   SettingsPageHeader,
   SettingsRow,
   SettingsSection,
@@ -25,45 +23,6 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
     action: "Format selected text or the whole block",
   },
 ];
-
-function DeleteAccountPanel() {
-  const { user } = useCurrentUser();
-
-  return (
-    <SettingsGroup heading="Danger Zone">
-      <SettingsCard surface="subtle">
-        <SettingsRow
-          density="compact"
-          tone="danger"
-          title="Delete my account"
-          description="Contact support to request permanent account and data deletion."
-          className="flex-col items-start gap-4 py-0 sm:flex-row sm:items-center"
-          action={
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Delete}
-              iconSize={15}
-              iconColor="danger"
-              className="text-danger"
-              onClick={() => {
-                const subject = encodeURIComponent(
-                  "Request to delete my Berrie account",
-                );
-                const body = encodeURIComponent(
-                  `Account email: ${user?.email ?? ""}`,
-                );
-                window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
-              }}
-            >
-              Contact support
-            </Button>
-          }
-        />
-      </SettingsCard>
-    </SettingsGroup>
-  );
-}
 
 export function SupportSection() {
   const activeTranslation = useBibleStore((s) => s.activeTranslation);
@@ -181,8 +140,6 @@ export function SupportSection() {
           }
         />
       </SettingsCard>
-
-      <DeleteAccountPanel />
     </SettingsSection>
   );
 }
