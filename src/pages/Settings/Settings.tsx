@@ -74,21 +74,20 @@ function commentaryAbbr(name: string): string {
   return (words[0] ?? "COM").slice(0, 3).toUpperCase();
 }
 
-function SettingsPageHeader({ title, description }: { title: string; description: string }) {
+function SettingsPageHeader({ title }: { title: string;}) {
   return (
-    <div className="flex flex-col gap-1">
-      <h2 className="text-2xl font-semibold leading-8 text-text-primary">{title}</h2>
-      <p className="text-sm text-text-muted">{description}</p>
-    </div>
+    // <div className="flex w-full show flex-col gap-1">
+    // </div>
+      <h2 className="w-full text-lg font-semibold leading-8 text-text-primary">{title}</h2>
   );
 }
 
 function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="border-b border-border-gray-1 pb-3 text-base font-semibold text-text-primary">
+      {/* <h3 className="border-b border-border-gray-1 pb-3 text-base font-semibold text-text-primary">
         {title}
-      </h3>
+      </h3> */}
       <div className="divide-y divide-border-gray-1">{children}</div>
     </section>
   );
@@ -248,7 +247,7 @@ function ThemeChoice({
       aria-label={`${label} theme`}
       onClick={onClick}
       className={`rounded-xl border-2 p-1 text-left transition-colors ${
-        selected ? "border-border-brand bg-surface-1" : "border-transparent hover:bg-surface-1"
+        selected ? " bg-surface-1" : "border-transparent hover:bg-surface-1"
       }`}
     >
       <div className="flex h-24 overflow-hidden rounded-lg">
@@ -401,7 +400,7 @@ function ProfileSection({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-0.5">
-        <h2 className="text-2xl font-semibold leading-8 text-text-primary">My Account</h2>
+        <h2 className="text-lg font-semibold leading-8 text-text-primary">My Account</h2>
         <p className="text-sm text-text-muted">Manage your profile and account details.</p>
       </div>
 
@@ -493,7 +492,6 @@ function PasswordSection() {
     <div className="flex flex-col gap-8">
       <SettingsPageHeader
         title="Password"
-        description="Set a password to sign in with your email address."
       />
       <SettingsGroup title="Set up password">
         <form onSubmit={(event) => void handleSubmit(event)} className="flex max-w-xl flex-col gap-4 py-5">
@@ -534,7 +532,6 @@ function AppearanceSection() {
     <div className="flex flex-col gap-8">
       <SettingsPageHeader
         title="Appearance"
-        description="Choose how Berrie looks on this device."
       />
       <SettingsGroup title="Appearance">
         <div className="py-4">
@@ -570,7 +567,6 @@ function InputOptionsSection() {
     <div className="flex flex-col gap-8">
       <SettingsPageHeader
         title="Input Options"
-        description="Set how typing and spellchecking work in Berrie."
       />
       <SettingsGroup title="Typing">
         <SettingsSwitchRow
@@ -605,7 +601,6 @@ function DesktopAppSection() {
     <div className="flex flex-col gap-8">
       <SettingsPageHeader
         title="Desktop App"
-        description="Choose where Berrie opens when you start the desktop app."
       />
       <SettingsGroup title="Startup">
         <SettingsSelectRow
@@ -652,7 +647,6 @@ function NotificationsSection() {
     <div className="flex flex-col gap-8">
       <SettingsPageHeader
         title="Notifications"
-        description="Choose which updates you want to receive."
       />
       <SettingsGroup title="Notifications">
         <SettingsSwitchRow
@@ -716,7 +710,7 @@ function AboutSection() {
 
   return (
     <div className="flex flex-col gap-8">
-      <SettingsPageHeader title="About" description="About Berrie and this app." />
+      <SettingsPageHeader title="About"/>
       <SettingsGroup title="Berrie">
         <div className="flex items-center justify-between gap-6 py-4">
           <div className="flex min-w-0 flex-col gap-1">
@@ -1447,7 +1441,7 @@ export function SettingsDialog() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           onClick={closeSettingsDialog}
-          className="fixed inset-0 z-1000 flex items-center justify-center  px-70 py-20 bg-black/25"
+          className="fixed inset-0 z-1000 flex items-center justify-center px-70 py-20 bg-black/25"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 8 }}
@@ -1458,9 +1452,9 @@ export function SettingsDialog() {
             className="relative flex w-full h-full rounded-2xl bg-surface-1 border border-border-gray-1 element-box-shadow overflow-hidden"
           >
             {/* Close button */}
-            <div className="absolute top-3.5 right-3.5 z-10">
+            <div className="absolute top-4 right-4 z-10">
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={XMark}
                 iconButton
@@ -1475,7 +1469,7 @@ export function SettingsDialog() {
             {/* Settings navigation */}
             <aside
               aria-label="Settings sections"
-              className="flex h-full w-72 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border-gray-1 bg-surface-0 px-3 py-4"
+              className="flex h-full w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border-gray-1 bg-surface-0 px-3 py-4"
             >
               <Input
                 type="search"
@@ -1501,10 +1495,10 @@ export function SettingsDialog() {
                           type="button"
                           aria-current={selectedSection === item.section ? "page" : undefined}
                           onClick={() => void handleSidebarSelect(item.section)}
-                          className={`flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors ${
+                          className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                             selectedSection === item.section
-                              ? "border-border-brand bg-surface-2 text-text-primary"
-                              : "border-transparent text-text-primary hover:bg-surface-2"
+                              ? "bg-surface-2 text-text-primary"
+                              : "text-text-primary hover:bg-surface-2"
                           }`}
                         >
                           {item.icon && <Icon icon={item.icon} size={16} color="muted" />}
@@ -1524,10 +1518,10 @@ export function SettingsDialog() {
                     type="button"
                     aria-current={selectedSection === "about" ? "page" : undefined}
                     onClick={() => openSettingsDialog("about")}
-                    className={`flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors ${
+                    className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                       selectedSection === "about"
-                        ? "border-border-brand bg-surface-2 text-text-primary"
-                        : "border-transparent text-text-primary hover:bg-surface-2"
+                        ? "bg-surface-2 text-text-primary"
+                        : "text-text-primary hover:bg-surface-2"
                     }`}
                   >
                     <Icon icon={Info} size={16} color="muted" />
@@ -1538,7 +1532,7 @@ export function SettingsDialog() {
             </aside>
 
             {/* Section content */}
-            <div className="h-full min-w-0 flex-1 overflow-y-auto px-8 py-8 pr-14">
+            <div className="h-full w-full min-w-0 flex-1 overflow-y-auto p-4">
               {section === "profile" && (
                 <ProfileSection onSignOut={() => void handleSignOut()} />
               )}
