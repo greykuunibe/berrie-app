@@ -5,7 +5,7 @@ import { Icon } from "@components/primitives/Icons";
 import { variantStyles } from "./buttonStyles";
 import { More } from "@Icons";
 
-const PILL_PADDING = 8; // p-1 = 4px each side
+const PILL_PADDING = 6; // p-0.5 (2px each side) + 1px border each side
 const GAP = 2;          // gap-0.5 = 2px
 const MORE_W = 36;      // more button width (w-8 = 32px + 2px gap + a bit of buffer)
 
@@ -22,6 +22,7 @@ function SegmentedToggleGroup({
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const btnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const widthCache = useRef<number[]>([]);
+  const canOverflow = maxVisibleOptions != null || options.length > 2;
   const [visibleCount, setVisibleCount] = useState(options.length);
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePos, setMorePos] = useState({ top: 0, left: 0 });
@@ -33,6 +34,11 @@ function SegmentedToggleGroup({
         setVisibleCount(
           Math.min(options.length, Math.max(1, Math.floor(maxVisibleOptions))),
         );
+        return;
+      }
+
+      if (options.length <= 2) {
+        setVisibleCount(options.length);
         return;
       }
 
@@ -60,14 +66,19 @@ function SegmentedToggleGroup({
 
   // Measure button widths synchronously (before paint) so the initial render is correct
   useLayoutEffect(() => {
+    if (!canOverflow) return;
+
     widthCache.current = options.map((o) => btnRefs.current.get(o.value)?.offsetWidth ?? 60);
 
     const parent = containerRef.current?.parentElement ?? containerRef.current;
     if (parent) recalculate(parent.clientWidth - PILL_PADDING);
-  }, [options, recalculate]);
+  }, [canOverflow, options, recalculate]);
 
   // Watch parent for resize changes
   useEffect(() => {
+    if (!canOverflow || maxVisibleOptions != null || typeof ResizeObserver === "undefined") {
+      return;
+    }
     const parent = containerRef.current?.parentElement ?? containerRef.current;
     if (!parent) return;
     const ro = new ResizeObserver(() => {
@@ -75,7 +86,7 @@ function SegmentedToggleGroup({
     });
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [recalculate]);
+  }, [canOverflow, maxVisibleOptions, recalculate]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -90,7 +101,8 @@ function SegmentedToggleGroup({
     return () => document.removeEventListener("mousedown", onDown);
   }, [moreOpen]);
 
-  const overflowOptions = options.slice(visibleCount);
+  const effectiveVisibleCount = canOverflow ? visibleCount : options.length;
+  const overflowOptions = options.slice(effectiveVisibleCount);
   const hasOverflow = overflowOptions.length > 0;
   const activeInOverflow = overflowOptions.some((o) => o.value === value);
 
@@ -114,7 +126,7 @@ function SegmentedToggleGroup({
       >
         {options.map((opt: ToggleOption, i) => {
           const active = opt.value === value;
-          const hidden = i >= visibleCount;
+          const hidden = i >= effectiveVisibleCount;
           return (
             <button
               key={opt.value}
