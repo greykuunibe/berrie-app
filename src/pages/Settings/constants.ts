@@ -3,7 +3,6 @@ import {
   Profile,
   Search,
   Settings as SettingsIcon,
-  SignOut,
   Storage,
   System,
 } from "@Icons";
@@ -30,9 +29,7 @@ export const SIDEBAR_GROUPS: SettingsSidebarGroup[] = [
     label: "Account",
     items: [
       { section: "profile", label: "Profile", icon: Profile },
-      { section: "password", label: "Password", icon: SettingsIcon },
       { section: "support", label: "Support", icon: Mail },
-      { section: "logout", label: "Log out", icon: SignOut },
     ],
   },
   {

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Button } from "@components/primitives";
+import { Delete } from "@Icons";
 import {
   removeCurrentUserAvatar,
   updateCurrentUserAvatar,
@@ -8,11 +10,14 @@ import {
 } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/toast";
+import { SUPPORT_EMAIL } from "../constants";
 import {
   ProfileAvatarUploader,
   ProfileDetailRow,
   SettingsCard,
+  SettingsGroup,
   SettingsPageHeader,
+  SettingsRow,
   SettingsSection,
 } from "../components";
 
@@ -153,6 +158,39 @@ export function ProfileSection({ onSignOut }: ProfileSectionProps) {
       >
         Sign Out
       </button>
+
+      <SettingsGroup heading="Danger Zone">
+        <SettingsCard surface="subtle">
+          <SettingsRow
+            density="compact"
+            tone="danger"
+            title="Delete my account"
+            description="Contact support to request permanent account and data deletion."
+            className="flex-col items-start gap-4 py-0 sm:flex-row sm:items-center"
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Delete}
+                iconSize={15}
+                iconColor="danger"
+                className="text-danger"
+                onClick={() => {
+                  const subject = encodeURIComponent(
+                    "Request to delete my Berrie account",
+                  );
+                  const body = encodeURIComponent(
+                    `Account email: ${user?.email ?? ""}`,
+                  );
+                  window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
+                }}
+              >
+                Contact support
+              </Button>
+            }
+          />
+        </SettingsCard>
+      </SettingsGroup>
     </SettingsSection>
   );
 }
