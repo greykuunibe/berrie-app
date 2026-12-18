@@ -4,15 +4,12 @@ import { Icon } from "@components/primitives/Icons";
 import { Button } from "@components/primitives";
 import {
   Profile,
-  Sync,
-  Mail,
+  Settings,
   SignOut,
   ChevronDown,
-  Download,
 } from "@Icons";
 import { useCurrentUser, useUserInitials } from "@/hooks/useCurrentUser";
-import { useNotesStore } from "@/stores/notes.store";
-import { useUIStore, type SettingsDialogSection } from "@/stores/ui.store";
+import { useUIStore } from "@/stores/ui.store";
 import { Menu } from "@components/primitives/Menu";
 import { MenuItem } from "@components/primitives/MenuItem";
 import { supabase } from "@/lib/supabase";
@@ -85,49 +82,17 @@ function ProfileMenu({
   onRequestSignOut: () => void;
 }) {
   const openSettingsDialog = useUIStore((s) => s.openSettingsDialog);
-  const isSyncing = useNotesStore((s) => s.isSyncing);
-  const syncNow = useNotesStore((s) => s.syncNow);
-  const [spinning, setSpinning] = useState(false);
-
-  const isSyncActive = isSyncing || spinning;
-
-  const openSettings = (section: SettingsDialogSection) => {
-    onClose();
-    openSettingsDialog(section);
-  };
-
-  const handleSync = async () => {
-    if (isSyncActive) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      toast.error("You're offline. Connect to the internet to sync.");
-      return;
-    }
-
-    setSpinning(true);
-    const minSpin = new Promise((r) => setTimeout(r, 550));
-    const [ok] = await Promise.all([syncNow(), minSpin]);
-    setSpinning(false);
-
-    if (ok) {
-      toast.success("Synced with cloud");
-      onClose();
-    } else {
-      toast.error("Could not complete cloud sync");
-    }
-  };
 
   return (
     <Menu>
-      <MenuItem icon={Profile} label="Profile" onClick={() => openSettings("profile")} />
-      <MenuItem icon={Download} label="Downloads" onClick={() => openSettings("downloads")} />
       <MenuItem
-        icon={Sync}
-        iconClassName={isSyncActive ? "animate-spin" : undefined}
-        label={isSyncActive ? "Syncing…" : "Sync"}
-        disabled={isSyncActive}
-        onClick={() => void handleSync()}
+        icon={Settings}
+        label="Settings"
+        onClick={() => {
+          onClose();
+          openSettingsDialog("profile");
+        }}
       />
-      <MenuItem icon={Mail} label="Support" onClick={() => openSettings("support")} />
       <MenuItem
         icon={SignOut}
         label="Sign out"
