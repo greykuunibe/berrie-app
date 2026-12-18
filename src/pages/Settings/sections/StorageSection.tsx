@@ -63,25 +63,27 @@ export function StorageSection({ onGoToDownloads }: StorageSectionProps) {
       : 0;
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader
-        title="Storage & Downloads"
-        description="Inspect offline Bible data, notes cache, and free up device space."
-        action={
-          <Button
-            variant="primary"
-            size="sm"
-            icon={Sync}
-            iconSize={15}
-            iconColor="muted"
-            iconClassName={refreshing ? "animate-spin" : undefined}
-            isDisabled={refreshing}
-            onClick={() => void refreshBreakdown()}
-          >
-            Refresh
-          </Button>
-        }
-      />
+    <SettingsSection
+      header={
+        <SettingsPageHeader
+          title="Storage & Downloads"
+          action={
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Sync}
+              iconSize={15}
+              iconColor="muted"
+              iconClassName={refreshing ? "animate-spin" : undefined}
+              isDisabled={refreshing}
+              onClick={() => void refreshBreakdown()}
+            >
+              Refresh
+            </Button>
+          }
+        />
+      }
+    >
 
       {/* Overview card */}
       <SettingsCard className="gap-3.5">

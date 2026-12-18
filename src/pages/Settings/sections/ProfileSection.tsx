@@ -104,11 +104,7 @@ export function ProfileSection({ onSignOut }: ProfileSectionProps) {
   }
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader
-        title="My Account"
-        description="Manage your profile and account details."
-      />
+    <SettingsSection header={<SettingsPageHeader title="My Account" />}>
 
       <SettingsCard
         surface="subtle"

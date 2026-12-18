@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Button } from "@components/primitives";
-import { XMark } from "@Icons";
 import { useUIStore } from "@/stores/ui.store";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/toast";
@@ -73,23 +71,8 @@ export function SettingsDialog() {
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex h-full w-full overflow-hidden rounded-2xl border border-border-gray-1 bg-surface-1 element-box-shadow"
+            className="flex h-full w-full overflow-hidden rounded-2xl border border-border-gray-1 bg-surface-1 element-box-shadow"
           >
-            {/* Close button */}
-            <div className="absolute top-4 right-4 z-10">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={XMark}
-                iconButton
-                iconSize={16}
-                iconColor="muted"
-                aria-label="Close settings"
-                onClick={closeSettingsDialog}
-                className="h-8! w-8!"
-              />
-            </div>
-
             {/* Settings navigation */}
             <SettingsSidebar
               selectedSection={selectedSection}
@@ -99,7 +82,7 @@ export function SettingsDialog() {
             />
 
             {/* Section content */}
-            <div className="h-full w-full min-w-0 flex-1 overflow-y-auto p-4">
+            <div className="flex h-full w-full min-w-0 flex-1 flex-col overflow-hidden">
               {section === "profile" && (
                 <ProfileSection onSignOut={() => void handleSignOut()} />
               )}

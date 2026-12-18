@@ -32,8 +32,7 @@ export function InputOptionsSection() {
   );
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader title="Input Options" />
+    <SettingsSection header={<SettingsPageHeader title="Input Options" />}>
       <SettingsGroup label="Typing">
         <SettingsSwitchRow
           title="Use Enter to add a new line"

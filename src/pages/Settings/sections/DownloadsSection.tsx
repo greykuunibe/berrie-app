@@ -53,21 +53,23 @@ export function DownloadsSection() {
   ]);
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader
-        title="Downloads"
-        description="Save Bible translations and commentaries on this device for offline study."
-        action={
-          <ToggleGroup
-            value={tab}
-            onChange={(v) => setTab(v as "translations" | "commentaries")}
-            options={[
-              { label: "Bibles", value: "translations" },
-              { label: "Commentaries", value: "commentaries" },
-            ]}
-          />
-        }
-      />
+    <SettingsSection
+      header={
+        <SettingsPageHeader
+          title="Downloads"
+          action={
+            <ToggleGroup
+              value={tab}
+              onChange={(v) => setTab(v as "translations" | "commentaries")}
+              options={[
+                { label: "Bibles", value: "translations" },
+                { label: "Commentaries", value: "commentaries" },
+              ]}
+            />
+          }
+        />
+      }
+    >
 
       {tab === "translations" && (
         <div className="flex flex-col gap-2">

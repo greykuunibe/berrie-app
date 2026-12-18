@@ -23,8 +23,7 @@ export function NotificationsSection() {
   );
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader title="Notifications" />
+    <SettingsSection header={<SettingsPageHeader title="Notifications" />}>
       <SettingsGroup label="Notifications">
         <SettingsSwitchRow
           title="Activity in app"
