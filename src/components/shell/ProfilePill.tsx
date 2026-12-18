@@ -10,7 +10,7 @@ import {
   ChevronDown,
   Download,
 } from "@Icons";
-import { useUserInitials } from "@/hooks/useCurrentUser";
+import { useCurrentUser, useUserInitials } from "@/hooks/useCurrentUser";
 import { useNotesStore } from "@/stores/notes.store";
 import { useUIStore, type SettingsDialogSection } from "@/stores/ui.store";
 import { Menu } from "@components/primitives/Menu";
@@ -148,6 +148,7 @@ export function ProfilePill() {
   const [signingOut, setSigningOut] = useState(false);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
+  const { avatarUrl } = useCurrentUser();
   const initials = useUserInitials();
 
   useEffect(() => {
@@ -181,6 +182,7 @@ export function ProfilePill() {
         buttonRef={profileButtonRef}
         open={open}
         initials={initials}
+        avatarUrl={avatarUrl}
         onClick={() => setOpen((v) => !v)}
       />
 

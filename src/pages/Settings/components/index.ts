@@ -32,6 +32,10 @@ export {
   type SettingsSidebarNavItemProps,
 } from "./SettingsSidebarNavItem";
 export {
+  ProfileAvatarUploader,
+  type ProfileAvatarUploaderProps,
+} from "./ProfileAvatarUploader";
+export {
   ProfileDetailRow,
   type ProfileDetailRowProps,
 } from "./ProfileDetailRow";

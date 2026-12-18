@@ -1,15 +1,15 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Icon } from "@components/primitives";
-import { Profile } from "@Icons";
 import {
+  removeCurrentUserAvatar,
+  updateCurrentUserAvatar,
   updateCurrentUserDisplayName,
   useCurrentUser,
-  useUserInitials,
 } from "@/hooks/useCurrentUser";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/toast";
 import {
+  ProfileAvatarUploader,
   ProfileDetailRow,
   SettingsCard,
   SettingsPageHeader,
@@ -21,21 +21,42 @@ export interface ProfileSectionProps {
 }
 
 export function ProfileSection({ onSignOut }: ProfileSectionProps) {
-  const { user, displayName } = useCurrentUser();
-  const initials = useUserInitials();
+  const { user, displayName, avatarUrl } = useCurrentUser();
   const [editingField, setEditingField] = useState<"name" | "email" | null>(
     null,
   );
   const [draftName, setDraftName] = useState(displayName ?? "");
   const [draftEmail, setDraftEmail] = useState(user?.email ?? "");
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
-  const avatarUrl =
-    typeof user?.user_metadata?.avatar_url === "string"
-      ? user.user_metadata.avatar_url
-      : typeof user?.user_metadata?.picture === "string"
-        ? user.user_metadata.picture
-        : null;
+  async function handleUploadAvatar(file: File) {
+    setUploadingAvatar(true);
+    try {
+      await updateCurrentUserAvatar(file);
+      toast.success("Profile photo updated");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not upload your profile photo",
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    setUploadingAvatar(true);
+    try {
+      await removeCurrentUserAvatar();
+      toast.info("Profile photo removed");
+    } catch {
+      toast.error("Could not remove your profile photo");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
 
   function editField(field: "name" | "email") {
     setDraftName(displayName ?? "");
@@ -88,19 +109,13 @@ export function ProfileSection({ onSignOut }: ProfileSectionProps) {
         surface="subtle"
         className="flex-col items-center gap-5 p-5 sm:flex-row sm:items-start sm:gap-6 sm:p-6"
       >
-        <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-gray-2 bg-surface-1 text-2xl font-semibold text-text-primary sm:h-40 sm:w-40">
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={displayName || "Profile photo"}
-              className="h-full w-full object-cover"
-            />
-          ) : initials ? (
-            <span>{initials}</span>
-          ) : (
-            <Icon icon={Profile} size={40} color="muted" />
-          )}
-        </div>
+        <ProfileAvatarUploader
+          avatarUrl={avatarUrl}
+          displayName={displayName}
+          uploading={uploadingAvatar}
+          onUpload={(file) => void handleUploadAvatar(file)}
+          onRemove={() => void handleRemoveAvatar()}
+        />
 
         <div className="min-w-0 flex-1 divide-y divide-border-gray-1">
           <ProfileDetailRow
