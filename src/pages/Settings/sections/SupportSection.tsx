@@ -48,11 +48,7 @@ export function SupportSection() {
   }
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader
-        title="Support"
-        description="Keyboard shortcuts, diagnostics, and ways to reach the Berrie team."
-      />
+    <SettingsSection header={<SettingsPageHeader title="Support" />}>
 
       {/* Contact card */}
       <SettingsCard

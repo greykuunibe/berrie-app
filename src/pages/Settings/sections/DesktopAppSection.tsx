@@ -38,8 +38,7 @@ export function DesktopAppSection() {
   const setDefaultPage = useSettingsStore((state) => state.setDefaultPage);
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader title="Desktop App" />
+    <SettingsSection header={<SettingsPageHeader title="Desktop App" />}>
       <SettingsGroup label="Startup">
         <SettingsSelectRow
           title="On startup"

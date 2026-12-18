@@ -16,8 +16,7 @@ export function AppearanceSection() {
   const setHighContrast = useSettingsStore((state) => state.setHighContrast);
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader title="Appearance" />
+    <SettingsSection header={<SettingsPageHeader title="Appearance" />}>
       <SettingsGroup label="Appearance">
         <div className="py-4">
           <SettingsRow

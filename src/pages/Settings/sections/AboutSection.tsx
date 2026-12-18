@@ -11,8 +11,7 @@ export function AboutSection() {
   const platform = isTauri() ? "Desktop app" : "Web app";
 
   return (
-    <SettingsSection>
-      <SettingsPageHeader title="About" />
+    <SettingsSection header={<SettingsPageHeader title="About" />}>
       <SettingsGroup label="Berrie">
         <SettingsRow
           title="Berrie"
